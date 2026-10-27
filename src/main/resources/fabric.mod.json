@@ -14,6 +14,9 @@
   "entrypoints": {
     "main": [
       "io.github.mjtb49.strongholdtrainer.StrongholdTrainer"
+    ],
+    "client": [
+      "io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideClient"
     ]
   },
   "accessWidener" : "strongholdtrainer.aw",

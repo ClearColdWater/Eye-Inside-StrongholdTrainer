@@ -204,6 +204,11 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
         shouldRefreshRooms = true;
     }
 
+    @Override
+    public StrongholdPath getCurrentPath() {
+        return currentPath;
+    }
+
     static {
         PRE19_GOALS.add(StrongholdGenerator.Library.class);
         PRE19_GOALS.add(StrongholdGenerator.ChestCorridor.class);
