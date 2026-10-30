@@ -1,7 +1,7 @@
 package io.github.mjtb49.strongholdtrainer.eyeinside;
 
+import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.loader.api.FabricLoader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -10,7 +10,9 @@ public class EyeInsideClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        LOGGER.info("Eye Inside integration skeleton active; root={}",
-                FabricLoader.getInstance().getGameDir().resolve(".eye_inside"));
+        OptionTracker.init();
+        EyeInsideRuntime.get().initialize();
+        LOGGER.info("Eye Inside R2a active; root={}",
+                EyeInsideRuntime.get().getRoot());
     }
 }

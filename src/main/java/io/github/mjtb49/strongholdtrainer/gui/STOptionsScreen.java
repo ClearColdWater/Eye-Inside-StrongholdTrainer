@@ -2,6 +2,11 @@ package io.github.mjtb49.strongholdtrainer.gui;
 
 import com.google.gson.JsonPrimitive;
 import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
+import io.github.mjtb49.strongholdtrainer.eyeinside.BackendCapabilities;
+import io.github.mjtb49.strongholdtrainer.eyeinside.BackendState;
+import io.github.mjtb49.strongholdtrainer.eyeinside.BackendStatus;
+import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideRuntime;
+import io.github.mjtb49.strongholdtrainer.eyeinside.Pipeline;
 import io.github.mjtb49.strongholdtrainer.ml.StrongholdMachineLearning;
 import io.github.mjtb49.strongholdtrainer.ml.model.StrongholdModel;
 import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
@@ -19,9 +24,23 @@ import java.util.List;
 
 public class STOptionsScreen extends Screen {
 
-    private static final OptionTracker.Option[] OPTIONS = OptionTracker.Option.values();
+    private static final OptionTracker.Option[] OPTIONS = {
+            OptionTracker.Option.ALLOW_SCUFFED,
+            OptionTracker.Option.CUSTOM_INVENTORY,
+            OptionTracker.Option.FILL_PORTAL,
+            OptionTracker.Option.PRE19_MODE
+    };
     private final Screen parent;
     private String selectedModel;
+    private ButtonWidget pipelineButton;
+    private ButtonWidget nativeModelButton;
+    private ButtonWidget eyeInsideEnvironmentButton;
+    private ButtonWidget eyeInsideModelButton;
+    private ButtonWidget eyeInsideEnvironmentSettingsButton;
+    private ButtonWidget eyeInsideModelSettingsButton;
+    private ButtonWidget hintsButton;
+    private ButtonWidget hintsSettingsButton;
+
     public STOptionsScreen(Text title, Screen parent) {
         super(title);
         this.parent = parent;
@@ -30,48 +49,335 @@ public class STOptionsScreen extends Screen {
     private static final HashMap<Boolean, Text> ON_OFF_MAP = new HashMap<>();
     @Override
     protected void init() {
-        int y = this.height / 6 + 18;
-        int modelHeight = this.height / 6 - 12;
+        int pipelineY = Math.max(28, this.height / 6 - 12);
+        int modelY = pipelineY + 24;
+        int settingsY = modelY + 24;
+        int hintsY = settingsY + 24;
+        int optionsY = hintsY + 24;
+        int optionRows = (OPTIONS.length + 1) / 2;
+        int backY = Math.max(optionsY + optionRows * 24 + 2, this.height / 6 + 168);
         selectedModel = OptionTracker.getString(OptionTracker.Option.MODEL);
-        boolean row = false;
-        ButtonWidget modelOptionWidget = new ButtonWidget(this.width / 2 - 155, modelHeight, 310, 20, new LiteralText("Loaded Model: " + selectedModel), buttonWidget -> {
-            List<String> ids = StrongholdMachineLearning.MODEL_REGISTRY.getRegisteredIdentifiers();
-            int index = ids.indexOf(selectedModel);
-            if (index + 1 >= ids.size()) {
-                index = 0;
-            } else {
-                index++;
-            }
-            selectedModel = ids.get(index);
-            OptionTracker.setOption(OptionTracker.Option.MODEL, new JsonPrimitive(selectedModel));
-            StrongholdMachineLearning.MODEL_REGISTRY.setActiveModel(selectedModel);
-            if (client != null && client.getServer() != null) {
-                ((MinecraftServerAccessor) client.getServer()).refreshRooms();
-            }
-            buttonWidget.setMessage(new LiteralText("Loaded Model: " + selectedModel));
-        }, ((button, matrices, mouseX, mouseY) -> {
-            StrongholdModel model = StrongholdMachineLearning.MODEL_REGISTRY.getModel(selectedModel);
-            this.renderTooltip(matrices, textRenderer.wrapLines(new LiteralText(OptionTracker.Option.MODEL.tooltip).append(new LiteralText("\n" + selectedModel + " by: " + model.getCreator()).formatted(Formatting.GOLD)), 256), mouseX, mouseY);
-        }));
-        for (OptionTracker.Option option : OPTIONS) {
-            if (option != OptionTracker.Option.MODEL) {
-                ButtonWidget widget = new ButtonWidget((this.width / 2) - (row ? -5 : 155),
-                        y += row ? 0 : 24,
-                        150,
-                        20,
-                        new LiteralText(option.label + ": ")
-                                .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))),
-                        buttonWidget -> {
-                            OptionTracker.setOption(option, new JsonPrimitive(!OptionTracker.getBoolean(option)));
-                            buttonWidget.setMessage(new LiteralText(option.label + ": ").append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))));
 
-                        }, ((button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices, textRenderer.wrapLines(new LiteralText(option.tooltip), 128), mouseX, mouseY)));
-                this.addButton(widget);
-                row = !row;
+        pipelineButton = new ButtonWidget(this.width / 2 - 155, pipelineY, 310, 20,
+                new LiteralText("ML Pipeline: " + Pipeline.current().displayName),
+                button -> {
+                    Pipeline next = Pipeline.current().next();
+                    OptionTracker.setOption(OptionTracker.Option.PIPELINE,
+                            new JsonPrimitive(next.id));
+                    OptionTracker.writeOptions();
+                    EyeInsideRuntime.get().onPipelineChanged(next);
+                    refreshPipelineWidgets();
+                },
+                (button, matrices, mouseX, mouseY) -> {
+                    String text = Pipeline.current() == Pipeline.NATIVE
+                            ? "Use StrongholdTrainer's built-in models."
+                            : "Use the Eye Inside Python backend.";
+                    this.renderTooltip(matrices,
+                            textRenderer.wrapLines(new LiteralText(text), 256),
+                            mouseX, mouseY);
+                });
+        this.addButton(pipelineButton);
+
+        nativeModelButton = new ButtonWidget(this.width / 2 - 155, modelY, 310, 20,
+                new LiteralText("Loaded Model: " + selectedModel),
+                buttonWidget -> {
+                    List<String> ids = StrongholdMachineLearning.MODEL_REGISTRY.getRegisteredIdentifiers();
+                    int index = ids.indexOf(selectedModel);
+                    if (index + 1 >= ids.size()) {
+                        index = 0;
+                    } else {
+                        index++;
+                    }
+                    selectedModel = ids.get(index);
+                    OptionTracker.setOption(OptionTracker.Option.MODEL,
+                            new JsonPrimitive(selectedModel));
+                    StrongholdMachineLearning.MODEL_REGISTRY.setActiveModel(selectedModel);
+                    if (client != null && client.getServer() != null) {
+                        ((MinecraftServerAccessor) client.getServer()).refreshRooms();
+                    }
+                    buttonWidget.setMessage(new LiteralText("Loaded Model: " + selectedModel));
+                },
+                (button, matrices, mouseX, mouseY) -> {
+                    StrongholdModel model =
+                            StrongholdMachineLearning.MODEL_REGISTRY.getModel(selectedModel);
+                    this.renderTooltip(matrices,
+                            textRenderer.wrapLines(new LiteralText(OptionTracker.Option.MODEL.tooltip)
+                                    .append(new LiteralText("\n" + selectedModel + " by: "
+                                            + model.getCreator()).formatted(Formatting.GOLD)), 256),
+                            mouseX, mouseY);
+                });
+        this.addButton(nativeModelButton);
+
+        eyeInsideEnvironmentButton = new ButtonWidget(this.width / 2 - 155, modelY, 150, 20,
+                new LiteralText("Environment: "), button -> cycleEnvironment(),
+                (button, matrices, mouseX, mouseY) ->
+                        renderEyeInsideTooltip(matrices, mouseX, mouseY));
+        eyeInsideModelButton = new ButtonWidget(this.width / 2 + 5, modelY, 150, 20,
+                new LiteralText("Model: "), button -> cycleEyeBeliefModel(),
+                (button, matrices, mouseX, mouseY) ->
+                        renderEyeInsideTooltip(matrices, mouseX, mouseY));
+        this.addButton(eyeInsideEnvironmentButton);
+        this.addButton(eyeInsideModelButton);
+
+        eyeInsideEnvironmentSettingsButton = new ButtonWidget(
+                this.width / 2 - 155, settingsY, 150, 20,
+                new LiteralText("Environment Settings..."),
+                button -> {
+                },
+                (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
+                        textRenderer.wrapLines(new LiteralText(
+                                "Environment settings will be available in R2b."), 128),
+                        mouseX, mouseY));
+        eyeInsideEnvironmentSettingsButton.active = false;
+        eyeInsideModelSettingsButton = new ButtonWidget(
+                this.width / 2 + 5, settingsY, 150, 20,
+                new LiteralText("Model Settings..."),
+                button -> {
+                },
+                (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
+                        textRenderer.wrapLines(new LiteralText(
+                                "Model settings will be available in R2b."), 128),
+                        mouseX, mouseY));
+        eyeInsideModelSettingsButton.active = false;
+        this.addButton(eyeInsideEnvironmentSettingsButton);
+        this.addButton(eyeInsideModelSettingsButton);
+
+        hintsButton = new ButtonWidget(this.width / 2 - 155, hintsY, 150, 20,
+                new LiteralText("Hints: ")
+                        .append(ON_OFF_MAP.get(OptionTracker.getBoolean(OptionTracker.Option.HINTS))),
+                buttonWidget -> {
+                    OptionTracker.setOption(OptionTracker.Option.HINTS,
+                            new JsonPrimitive(!OptionTracker.getBoolean(OptionTracker.Option.HINTS)));
+                    OptionTracker.writeOptions();
+                    buttonWidget.setMessage(new LiteralText("Hints: ")
+                            .append(ON_OFF_MAP.get(OptionTracker.getBoolean(OptionTracker.Option.HINTS))));
+                    refreshRooms();
+                },
+                (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
+                        textRenderer.wrapLines(new LiteralText(OptionTracker.Option.HINTS.tooltip), 128),
+                        mouseX, mouseY));
+        hintsSettingsButton = new ButtonWidget(this.width / 2 + 5, hintsY, 150, 20,
+                new LiteralText("Hints Settings..."),
+                button -> MinecraftClient.getInstance().openScreen(
+                        new HintsSettingsScreen(new LiteralText("Hints Settings"), this)),
+                (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
+                        textRenderer.wrapLines(new LiteralText(
+                                "Configure player trace, door labels, ground truth and predicted."), 128),
+                        mouseX, mouseY));
+        this.addButton(hintsButton);
+        this.addButton(hintsSettingsButton);
+
+        int y = optionsY - 24;
+        boolean row = false;
+        for (OptionTracker.Option option : OPTIONS) {
+            ButtonWidget widget = new ButtonWidget((this.width / 2) - (row ? -5 : 155),
+                    y += row ? 0 : 24,
+                    150,
+                    20,
+                    new LiteralText(option.label + ": ")
+                            .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))),
+                    buttonWidget -> {
+                        OptionTracker.setOption(option,
+                                new JsonPrimitive(!OptionTracker.getBoolean(option)));
+                        buttonWidget.setMessage(new LiteralText(option.label + ": ")
+                                .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))));
+                        refreshRooms();
+                    },
+                    (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
+                            textRenderer.wrapLines(new LiteralText(option.tooltip), 128),
+                            mouseX, mouseY));
+            this.addButton(widget);
+            row = !row;
+        }
+
+        this.addButton(new ButtonWidget(this.width / 2 - 100, backY, 200, 20,
+                ScreenTexts.BACK,
+                buttonWidget -> MinecraftClient.getInstance().openScreen(this.parent)));
+        refreshPipelineWidgets();
+    }
+
+    @Override
+    public void tick() {
+        refreshPipelineWidgets();
+    }
+
+    private void refreshPipelineWidgets() {
+        if (pipelineButton == null) {
+            return;
+        }
+        Pipeline pipeline = Pipeline.current();
+        boolean eyeInside = pipeline == Pipeline.EYE_INSIDE;
+        pipelineButton.setMessage(new LiteralText("ML Pipeline: " + pipeline.displayName));
+        nativeModelButton.visible = !eyeInside;
+        nativeModelButton.active = !eyeInside;
+        eyeInsideEnvironmentButton.visible = eyeInside;
+        eyeInsideModelButton.visible = eyeInside;
+        eyeInsideEnvironmentSettingsButton.visible = eyeInside;
+        eyeInsideModelSettingsButton.visible = eyeInside;
+        eyeInsideEnvironmentSettingsButton.active = false;
+        eyeInsideModelSettingsButton.active = false;
+        hintsButton.setMessage(new LiteralText("Hints: ")
+                .append(ON_OFF_MAP.get(OptionTracker.getBoolean(OptionTracker.Option.HINTS))));
+
+        if (eyeInside) {
+            BackendStatus status = EyeInsideRuntime.get().getStatus();
+            BackendCapabilities capabilities = EyeInsideRuntime.get().getCapabilities();
+            if (status.state == BackendState.READY && capabilities != null) {
+                BackendCapabilities.Environment environment =
+                        capabilities.findEnvironment(OptionTracker.getString(
+                                OptionTracker.Option.EYE_INSIDE_ENVIRONMENT));
+                if (environment == null) {
+                    environment = capabilities.defaultEnvironment();
+                }
+                String environmentName = environment == null
+                        ? "none available" : environment.displayName;
+                BackendCapabilities.Model model = environment == null
+                        ? null
+                        : environment.findModel(OptionTracker.getString(
+                                OptionTracker.Option.EYE_BELIEF_MODEL));
+                if (model == null && environment != null) {
+                    model = environment.defaultModel();
+                }
+                String modelName = model == null ? "none available" : model.displayName;
+                eyeInsideEnvironmentButton.setMessage(new LiteralText("Environment: ")
+                        .append(new LiteralText(environmentName).formatted(Formatting.GRAY)));
+                eyeInsideModelButton.setMessage(new LiteralText("Model: ")
+                        .append(new LiteralText(modelName).formatted(Formatting.GRAY)));
+                eyeInsideEnvironmentButton.active = environment != null;
+                eyeInsideModelButton.active = model != null;
+            } else {
+                String suffix = eyeInsideStatusSuffix(status);
+                Formatting color = eyeInsideStatusColor(status);
+                eyeInsideEnvironmentButton.setMessage(new LiteralText("Environment: ")
+                        .append(new LiteralText(suffix).formatted(color)));
+                eyeInsideModelButton.setMessage(new LiteralText("Model: ")
+                        .append(new LiteralText(suffix).formatted(color)));
+                eyeInsideEnvironmentButton.active = false;
+                eyeInsideModelButton.active = false;
             }
         }
-        this.addButton(new ButtonWidget((this).width / 2 - 100, (this).height / 6 + 168, 200, 20, ScreenTexts.BACK, (buttonWidget) -> MinecraftClient.getInstance().openScreen(this.parent)));
-        this.addButton(modelOptionWidget);
+    }
+
+    private void refreshRooms() {
+        if (client != null && client.getServer() != null) {
+            ((MinecraftServerAccessor) client.getServer()).refreshRooms();
+        }
+    }
+
+    private void cycleEnvironment() {
+        BackendCapabilities capabilities = EyeInsideRuntime.get().getCapabilities();
+        if (capabilities == null || capabilities.environments.isEmpty()) {
+            return;
+        }
+        String current = OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT);
+        int index = 0;
+        for (int i = 0; i < capabilities.environments.size(); i++) {
+            if (capabilities.environments.get(i).id.equals(current)) {
+                index = i;
+                break;
+            }
+        }
+        index = (index + 1) % capabilities.environments.size();
+        EyeInsideRuntime.get().selectEnvironment(capabilities.environments.get(index).id);
+        refreshPipelineWidgets();
+    }
+
+    private void cycleEyeBeliefModel() {
+        BackendCapabilities capabilities = EyeInsideRuntime.get().getCapabilities();
+        if (capabilities == null) {
+            return;
+        }
+        BackendCapabilities.Environment environment = capabilities.findEnvironment(
+                OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT));
+        if (environment == null) {
+            environment = capabilities.defaultEnvironment();
+        }
+        if (environment == null || environment.models.isEmpty()) {
+            return;
+        }
+        String current = OptionTracker.getString(OptionTracker.Option.EYE_BELIEF_MODEL);
+        int index = 0;
+        for (int i = 0; i < environment.models.size(); i++) {
+            if (environment.models.get(i).id.equals(current)) {
+                index = i;
+                break;
+            }
+        }
+        index = (index + 1) % environment.models.size();
+        EyeInsideRuntime.get().selectModel(environment.models.get(index).id);
+        refreshPipelineWidgets();
+    }
+
+    private static String eyeInsideStatusSuffix(BackendStatus status) {
+        switch (status.state) {
+            case NOT_STARTED:
+                return "not started";
+            case STARTING:
+                return "starting...";
+            case READY:
+                return status.environmentCount == 0 ? "none available" : "available";
+            case FAILED:
+                if (status.retryAtMillis > 0) {
+                    return "restarting in " + secondsUntil(status.retryAtMillis) + "s";
+                }
+                return "backend failed";
+            default:
+                return "";
+        }
+    }
+
+    private static Formatting eyeInsideStatusColor(BackendStatus status) {
+        if (status.state == BackendState.FAILED) {
+            return status.retryAtMillis > 0 ? Formatting.GOLD : Formatting.RED;
+        }
+        return Formatting.GRAY;
+    }
+
+    private static long secondsUntil(long timestamp) {
+        return Math.max(1L, (timestamp - System.currentTimeMillis() + 999L) / 1000L);
+    }
+
+    private void renderEyeInsideTooltip(MatrixStack matrices, int mouseX, int mouseY) {
+        BackendStatus status = EyeInsideRuntime.get().getStatus();
+        StringBuilder text = new StringBuilder();
+        switch (status.state) {
+            case NOT_STARTED:
+                text.append("Eye Inside backend has not started.");
+                break;
+            case STARTING:
+                text.append("Eye Inside backend is starting.");
+                break;
+            case READY:
+                text.append("Eye Inside backend is ready.\n");
+                text.append("Environment changes apply to the next stronghold.\n");
+                text.append("Eye Belief model changes apply to future analysis.");
+                break;
+            case FAILED:
+                if (status.retryAtMillis > 0) {
+                    text.append("Eye Inside backend unavailable: ").append(status.error).append(".\n");
+                    appendDetail(text, status.detail);
+                    text.append("Restarting in ").append(secondsUntil(status.retryAtMillis))
+                            .append("s (attempt ").append(status.retryAttempt)
+                            .append("/5).");
+                } else {
+                    text.append("Eye Inside backend failed: ").append(status.error).append(".\n");
+                    appendDetail(text, status.detail);
+                }
+                text.append("\nLog: ").append(status.logFile == null
+                        ? "(not created)" : status.logFile.toString());
+                break;
+            default:
+                break;
+        }
+        this.renderTooltip(matrices,
+                textRenderer.wrapLines(new LiteralText(text.toString()), 256),
+                mouseX, mouseY);
+    }
+
+    private static void appendDetail(StringBuilder text, String detail) {
+        if (detail != null && !detail.isEmpty()) {
+            text.append(detail).append("\n");
+        }
     }
 
     @Override

@@ -12,6 +12,7 @@ public interface StrongholdTreeAccessor {
     ArrayList<StructurePiece> getPieces();
     Map<StructurePiece, List<StructurePiece>> getTree();
     Map<StructurePiece, StructurePiece> getParents();
+    Long getAncestryHash(StructurePiece piece);
     void printContents();
     void correctOrder5Way();
     void correctOrderSquareAndCorridor();

@@ -12,21 +12,37 @@ import java.util.*;
 
 @Mixin(StrongholdGenerator.Start.class)
 public class MixinStrongholdGeneratorStart implements StrongholdTreeAccessor {
+    private static final long HASH_MODULUS = (1L << 61) - 1;
+    private static final long ROOT_ANCESTRY_HASH = 42L;
     private Map<StructurePiece, List<StructurePiece>> tree = new HashMap<>();
     private ArrayList<StructurePiece> pieces = new ArrayList<>();
     Map<StructurePiece, StructurePiece> parents = new HashMap<>();
+    private Map<StructurePiece, Long> ancestryHashes = new HashMap<>();
     private static Logger LOGGER = LogManager.getLogger();
 
     public void addPiece(StructurePiece piece) {
         if (pieces.size() != 0) {
-            tree.get(pieces.get(pieces.size() - 1)).add(piece);
-            parents.put(piece, pieces.get(pieces.size() - 1));
+            StructurePiece parent = pieces.get(pieces.size() - 1);
+            List<StructurePiece> children = tree.get(parent);
+            int slot = children.size();
+            children.add(piece);
+            if (piece != null) {
+                parents.put(piece, parent);
+                Long parentHash = ancestryHashes.get(parent);
+                if (parentHash != null) {
+                    ancestryHashes.put(piece, Long.remainderUnsigned(
+                            parentHash * 1000000007L + slot, HASH_MODULUS));
+                }
+            }
         }
     }
 
     public void registerPiece(StructurePiece piece) {
         pieces.add(piece);
         tree.put(piece, new ArrayList<>());
+        if (pieces.size() == 1) {
+            ancestryHashes.put(piece, ROOT_ANCESTRY_HASH);
+        }
     }
 
     public void correctOrder5Way() {
@@ -95,6 +111,11 @@ public class MixinStrongholdGeneratorStart implements StrongholdTreeAccessor {
     @Override
     public Map<StructurePiece, StructurePiece> getParents() {
         return parents;
+    }
+
+    @Override
+    public Long getAncestryHash(StructurePiece piece) {
+        return ancestryHashes.get(piece);
     }
 
     /// @author XeroOl

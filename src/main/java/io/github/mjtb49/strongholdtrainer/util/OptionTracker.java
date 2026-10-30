@@ -20,7 +20,12 @@ public class OptionTracker {
         CUSTOM_INVENTORY("customInventory", false, "Custom Inventory", "Clears and loads a custom inventory (set with /inventory save) before each run."),
         FILL_PORTAL("fillPortal", false, "Fill Portal", "Fills the end portal. Turn off for pie-ray.\nTip: the end portal will take you to a new stronghold."),
         PRE19_MODE("oldMode", false, "Pre-1.9 Mode", "When enabled, a run won't end until you've entered a chest corridor and a library."),
-        MODEL("model", new JsonPrimitive(StrongholdMachineLearning.MODEL_REGISTRY.getDefaultModelIdentifier()), "Loaded Model", "The machine learning model used in hints and analysis.");
+        PIPELINE("pipeline", new JsonPrimitive("native"), "ML Pipeline", "The ML pipeline used for hints and analysis."),
+        MODEL("model", new JsonPrimitive(StrongholdMachineLearning.MODEL_REGISTRY.getDefaultModelIdentifier()), "Loaded Model", "The machine learning model used in hints and analysis."),
+        EYE_INSIDE_ENVIRONMENT("eye_inside_environment", new JsonPrimitive("short_sighted"), "Environment", "The Eye Inside environment."),
+        EYE_BELIEF_MODEL("eye_belief_model", new JsonPrimitive("eye_belief"), "Eye Belief", "The Eye Belief sampler used by Eye Inside."),
+        GROUND_TRUTH("groundTruth", true, "Ground Truth", "Shows the door that leads to the portal room."),
+        PREDICTED("predicted", true, "Predicted", "Shows the door predicted by the active model.");
 
         private static final HashMap<String, Option> strToOption = new HashMap<>();
 
@@ -57,8 +62,13 @@ public class OptionTracker {
     private static final Gson gson = new Gson();
 
     private static final Map<Option, JsonElement> OPTIONS = new EnumMap<>(Option.class);
+    private static boolean initialized;
 
     public static void init() {
+        if (initialized) {
+            return;
+        }
+        initialized = true;
         try {
             BufferedReader br = new BufferedReader(new FileReader(String.valueOf(OPTIONS_PATH)));
             JsonObject obj = parser.parse(br).getAsJsonObject();

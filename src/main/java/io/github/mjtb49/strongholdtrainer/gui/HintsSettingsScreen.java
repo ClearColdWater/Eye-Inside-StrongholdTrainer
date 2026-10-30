@@ -1,0 +1,80 @@
+package io.github.mjtb49.strongholdtrainer.gui;
+
+import com.google.gson.JsonPrimitive;
+import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
+import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.screen.ScreenTexts;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.text.LiteralText;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+
+import java.util.HashMap;
+
+public class HintsSettingsScreen extends Screen {
+    private static final OptionTracker.Option[] OPTIONS = {
+            OptionTracker.Option.TRACE,
+            OptionTracker.Option.DOOR_LABELS,
+            OptionTracker.Option.GROUND_TRUTH,
+            OptionTracker.Option.PREDICTED
+    };
+    private static final HashMap<Boolean, Text> ON_OFF_MAP = new HashMap<>();
+    private final Screen parent;
+
+    public HintsSettingsScreen(Text title, Screen parent) {
+        super(title);
+        this.parent = parent;
+    }
+
+    @Override
+    protected void init() {
+        int y = Math.max(40, this.height / 6);
+        for (OptionTracker.Option option : OPTIONS) {
+            this.addButton(new ButtonWidget(this.width / 2 - 100, y, 200, 20,
+                    new LiteralText(option.label + ": ")
+                            .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))),
+                    buttonWidget -> {
+                        OptionTracker.setOption(option,
+                                new JsonPrimitive(!OptionTracker.getBoolean(option)));
+                        OptionTracker.writeOptions();
+                        buttonWidget.setMessage(new LiteralText(option.label + ": ")
+                                .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))));
+                        refreshRooms();
+                    },
+                    (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
+                            textRenderer.wrapLines(new LiteralText(option.tooltip), 200),
+                            mouseX, mouseY)));
+            y += 24;
+        }
+        this.addButton(new ButtonWidget(this.width / 2 - 100, y + 8, 200, 20,
+                ScreenTexts.BACK,
+                buttonWidget -> MinecraftClient.getInstance().openScreen(this.parent)));
+    }
+
+    private void refreshRooms() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.getServer() != null) {
+            ((MinecraftServerAccessor) client.getServer()).refreshRooms();
+        }
+    }
+
+    @Override
+    public void render(MatrixStack matrices, int mouseX, int mouseY, float delta) {
+        this.renderBackground(matrices);
+        this.drawCenteredText(matrices, this.textRenderer, this.title, this.width / 2, 15, -1);
+        super.render(matrices, mouseX, mouseY, delta);
+    }
+
+    @Override
+    public void onClose() {
+        this.client.openScreen(this.parent);
+    }
+
+    static {
+        ON_OFF_MAP.put(false, new LiteralText("OFF").formatted(Formatting.RED));
+        ON_OFF_MAP.put(true, new LiteralText("ON").formatted(Formatting.GREEN));
+    }
+}

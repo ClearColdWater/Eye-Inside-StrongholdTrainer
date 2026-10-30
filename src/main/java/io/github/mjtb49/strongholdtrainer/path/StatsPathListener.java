@@ -56,6 +56,18 @@ public class StatsPathListener extends AbstractPathListener {
         this.playerEntity = null;
         this.mistakes = new ArrayList<>();
         this.inaccuracies = new ArrayList<>();
+        this.blunders = new ArrayList<>();
+    }
+
+    @Override
+    public void attach(StrongholdPath path) {
+        super.attach(path);
+        this.start = null;
+        this.completed = false;
+        this.invalidRun = false;
+        this.mistakes.clear();
+        this.inaccuracies.clear();
+        this.blunders.clear();
     }
 
     protected static double loss(StrongholdPath path, StrongholdPathEntry entry, ArrayList<StructurePiece> solution) {
@@ -120,10 +132,31 @@ public class StatsPathListener extends AbstractPathListener {
     @Override
     public void update(StrongholdPath.PathEvent event) {
         playerEntity = this.strongholdPath.getPlayerEntity();
+        if (event == StrongholdPath.PathEvent.PATH_UPDATE) {
+            StrongholdPathEntry latest = strongholdPath.getLatest();
+            if (latest != null && latest.getPolicy() == null) {
+                try {
+                    StrongholdMachineLearning.getPredictions(strongholdPath);
+                } catch (Exception e) {
+                    LOGGER.warn("Failed to compute policy for stats", e);
+                }
+            }
+            return;
+        }
         if (event == StrongholdPath.PathEvent.PATH_COMPLETE) {
             Instant end = Instant.now();
             this.completed = true;
-            this.populateStats().updateAndPrintAllStats(playerEntity, TimerHelper.millisToTime(Duration.between(start, end).toMillis()), invalidRun);
+            try {
+                String realtime = start == null
+                        ? null
+                        : TimerHelper.millisToTime(Duration.between(start, end).toMillis());
+                this.populateStats().updateAndPrintAllStats(playerEntity, realtime, invalidRun);
+            } catch (Exception e) {
+                LOGGER.error("Failed to compute run statistics", e);
+                playerEntity.sendMessage(new LiteralText(
+                        "Failed to compute run statistics; see the log for details.")
+                        .formatted(Formatting.RED), false);
+            }
             NextMistakeCommand.submitMistakesAndInaccuracies(getMistakes(), getInaccuracies(), getBlunders());
             NextMistakeCommand.sendInitialMessage(playerEntity);
             ((StartAccessor) strongholdPath.getStructureStart()).setHasBeenRouted(true);
@@ -131,6 +164,10 @@ public class StatsPathListener extends AbstractPathListener {
                     (style) -> style.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/newStronghold")).setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TranslatableText("Go to a new stronghold")))), false);
         } else if (event == StrongholdPath.PathEvent.PATH_START) {
             this.invalidRun = false;
+            this.completed = false;
+            this.mistakes.clear();
+            this.inaccuracies.clear();
+            this.blunders.clear();
             start = Instant.now();
         }
         this.playerEntity = strongholdPath.getPlayerEntity();

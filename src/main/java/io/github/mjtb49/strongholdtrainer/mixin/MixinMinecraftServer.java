@@ -3,6 +3,7 @@ package io.github.mjtb49.strongholdtrainer.mixin;
 import io.github.mjtb49.strongholdtrainer.StrongholdTrainer;
 import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
 import io.github.mjtb49.strongholdtrainer.api.StartAccessor;
+import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsidePathListener;
 import io.github.mjtb49.strongholdtrainer.path.DimensionPathListener;
 import io.github.mjtb49.strongholdtrainer.path.RenderingPathListener;
 import io.github.mjtb49.strongholdtrainer.path.StatsPathListener;
@@ -58,6 +59,7 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
     private static StrongholdPath currentPath;
     private static final RenderingPathListener renderListener = new RenderingPathListener();
     private static final DimensionPathListener dimListener = new DimensionPathListener();
+    private static final EyeInsidePathListener eyeInsideListener = new EyeInsidePathListener();
     private static final List<Class<? extends StrongholdGenerator.Piece>> PRE19_GOALS = new ArrayList<>();
     @Shadow
     @Final
@@ -114,11 +116,13 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
                         renderListener.detach();
                         listener.detach();
                         dimListener.detach();
+                        eyeInsideListener.detach();
                     }
                     currentPath = new StrongholdPath(start, player, OptionTracker.getBoolean(OptionTracker.Option.PRE19_MODE) ? PRE19_GOALS : Collections.emptyList());
                     renderListener.attach(currentPath);
                     listener.attach(currentPath);
                     dimListener.attach(currentPath);
+                    eyeInsideListener.attach(currentPath);
                     lastStart = start;
                     ticksInStronghold = -1;
                 }
@@ -129,6 +133,7 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
                     if (!this.visitedNull.contains(start)) {
                         this.visitedNull.add(start);
                         player.sendMessage(new LiteralText("Please visit a new stronghold!").formatted(Formatting.RED), false);
+                        eyeInsideListener.detach();
                         currentPath = null;
                     }
                     continue;
@@ -163,8 +168,10 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
                 String current = TimerHelper.ticksToTime(currentTicks);
                 String outside = TimerHelper.ticksToTime(currentPath.getTicksOutside());
                 Formatting formatting = Formatting.ITALIC;
-                StrongholdGenerator.Piece currentPiece = currentPath.getLatest().getCurrentPiece();
-                if (!StatsPathListener.FEINBERG_AVG_ROOM_TIMES.containsKey(currentPiece.getClass())
+                StrongholdGenerator.Piece currentPiece = currentPath.getLatest() == null
+                        ? null : currentPath.getLatest().getCurrentPiece();
+                if (currentPiece == null
+                        || !StatsPathListener.FEINBERG_AVG_ROOM_TIMES.containsKey(currentPiece.getClass())
                         || currentPath.isFinished()) {
                     formatting = Formatting.GRAY;
 //                    current = "-:--.--";

@@ -28,6 +28,14 @@ Base commit: `53902d8835531fdfc214dd212997c063e4ddd007`
 
 The launcher defaults to `C:\Program Files\Microsoft\jdk-17.0.7.7-hotspot`; override with `-JavaHome`.
 
+## Install the dev Eye Inside bridge
+
+Loom uses `StrongholdTrainer/run` as the game directory:
+
+```powershell
+python tools/install_dev.py --minecraft-dir StrongholdTrainer/run --msys2-bin D:\msys64\ucrt64\bin
+```
+
 ## Fork changes
 
 - Modernized Gradle/Loom/Shadow and switched to Fabric Loader 0.20.1.
@@ -36,3 +44,12 @@ The launcher defaults to `C:\Program Files\Microsoft\jdk-17.0.7.7-hotspot`; over
 - Updated the access widener to v2.
 - Bundled TensorFlow through the `shadow` configuration and remapped the shadow jar.
 - Added `scripts/dev.ps1` for JDK 17 builds.
+- Added the R1 Eye Inside backend lifecycle. `ML Pipeline` selects Native or Eye Inside; the backend starts on the first Eye Inside activation and stays alive until Minecraft exits.
+- Backend startup failures (including `STARTUP_TIMEOUT`) and crashes after READY are reported in chat and retried with the existing backoff, up to five attempts.
+- Added the R2a Short Sighted + Eye Belief path: ancestry-hash room identity, `begin`/`step`, one BeliefDigest per batch, and per-frontier first-door aggregation for door values.
+- Native room frames and room text remain shared; only Native model-dependent door hints are gated off under Eye Inside.
+- Added `Ground Truth` and `Predicted` boolean options; Eye Inside uses those labels, while Native keeps `Perfect Choice` and `Model Choice`. `Environment` and `Eye Belief` model selection are live in the settings row.
+- Added a `Hints Settings...` page for Player Trace, Door Labels, Ground Truth and Predicted; the main options page keeps Hints, Environment/Model Settings placeholders, and the remaining general options.
+- Run timing and completion statistics remain active under Eye Inside: the stats listener fills Native model policies when the render listener is gated off, and listener failures no longer abort the server tick.
+- The R2a protocol no longer uses request ids and does not send boxes, roots or configuration.
+- The R2a install copies `bridge/server.py`, `bridge/eye_inside_session.py`, `ml/` and `eye_belief/` into `.eye_inside`, and writes `msys2Bin`.

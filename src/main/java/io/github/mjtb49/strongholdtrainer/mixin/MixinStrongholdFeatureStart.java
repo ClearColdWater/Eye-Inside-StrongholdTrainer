@@ -92,6 +92,21 @@ public abstract class MixinStrongholdFeatureStart extends StructureStart impleme
     }
 
     @Override
+    public long getWorldSeed() {
+        return this.field_24559;
+    }
+
+    @Override
+    public int getChunkX() {
+        return super.getChunkX();
+    }
+
+    @Override
+    public int getChunkZ() {
+        return super.getChunkZ();
+    }
+
+    @Override
     public StrongholdGenerator.Start getStart() {
         return this.start;
     }

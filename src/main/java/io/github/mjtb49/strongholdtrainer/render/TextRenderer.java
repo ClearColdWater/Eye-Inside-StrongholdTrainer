@@ -12,12 +12,26 @@ public class TextRenderer {
         TEXTS.clear();
     }
 
+    public static void clearDoorHints() {
+        synchronized (TEXTS) {
+            TEXTS.removeIf(entry -> entry.doorHint);
+        }
+    }
+
     public static void add(Vec3d pos, String text) {
-        TEXTS.add(new Entry(pos, text, 0.05f));
+        TEXTS.add(new Entry(pos, text, 0.05f, false));
     }
 
     public static void add(Vec3d pos, String text, float size) {
-        TEXTS.add(new Entry(pos, text, size));
+        TEXTS.add(new Entry(pos, text, size, false));
+    }
+
+    public static void addDoorHint(Vec3d pos, String text) {
+        TEXTS.add(new Entry(pos, text, 0.05f, true));
+    }
+
+    public static void addDoorHint(Vec3d pos, String text, float size) {
+        TEXTS.add(new Entry(pos, text, size, true));
     }
 
     public static void render() {
@@ -34,11 +48,13 @@ public class TextRenderer {
         private final Vec3d pos;
         private final String text;
         private final float size;
+        private final boolean doorHint;
 
-        private Entry(Vec3d pos, String text, float size) {
+        private Entry(Vec3d pos, String text, float size, boolean doorHint) {
             this.pos = pos;
             this.text = text;
             this.size = size;
+            this.doorHint = doorHint;
         }
     }
 }

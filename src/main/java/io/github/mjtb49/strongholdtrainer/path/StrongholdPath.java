@@ -175,7 +175,14 @@ public class StrongholdPath {
             LOGGER.warn("No listeners listening to " + this.getClass().getSimpleName() + "@" + Integer.toHexString(this.hashCode()) + "!");
             return;
         }
-        listeners.forEach(listener1 -> listener1.update(event));
+        for (StrongholdPathListener listener : new ArrayList<>(listeners)) {
+            try {
+                listener.update(event);
+            } catch (Exception e) {
+                LOGGER.error("Path listener " + listener.getClass().getSimpleName()
+                        + " failed on " + event, e);
+            }
+        }
     }
 
     public boolean isFinished() {
