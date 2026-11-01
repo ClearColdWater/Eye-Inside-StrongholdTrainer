@@ -53,3 +53,7 @@ python tools/install_dev.py --minecraft-dir StrongholdTrainer/run --msys2-bin D:
 - Run timing and completion statistics remain active under Eye Inside: the stats listener fills Native model policies when the render listener is gated off, and listener failures no longer abort the server tick.
 - The R2a protocol no longer uses request ids and does not send boxes, roots or configuration.
 - The R2a install copies `bridge/server.py`, `bridge/eye_inside_session.py`, `ml/` and `eye_belief/` into `.eye_inside`, and writes `msys2Bin`.
+- Added the R2b configuration and wormhole decomposition:
+  - `Allow Wormholes` is a client-local Eye Inside pipeline option on `STOptionsScreen` (`OptionTracker.Option.ALLOW_WORMHOLES`); when enabled, `EyeInsidePathListener` decomposes jumps to unobserved non-frontier rooms into consecutive ancestor action frontier steps in a single `step` batch without exposing `allow_wormholes` in the Python protocol.
+  - `capabilities` carries `config` schemas for environments and models; `Eye Belief` exposes its particle filter sampler parameters (`initial_particles`, `epoch`, `bootstrap_epochs`, `resample_threshold`, `unique_ancestors_threshold`, `seed`), shared across environments under `model:eye_belief` in `OptionTracker.Option.EYE_INSIDE_CONFIG`.
+  - Added `EyeInsideConfigSchema`, `EyeInsideSettings` and `EyeInsideConfigScreen`; `begin` accepts optional `config` and `configure` updates active session parameters without resetting the environment or recomputing `BeliefDigest`.

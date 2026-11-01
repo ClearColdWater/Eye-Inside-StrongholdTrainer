@@ -15,25 +15,30 @@ public final class BackendCapabilities {
         public final String displayName;
         public final boolean available;
         public final String reason;
+        public final EyeInsideConfigSchema config;
 
         private Model(String id, String kind, String displayName, boolean available,
-                      String reason) {
+                      String reason, EyeInsideConfigSchema config) {
             this.id = id;
             this.kind = kind;
             this.displayName = displayName;
             this.available = available;
             this.reason = reason;
+            this.config = config;
         }
     }
 
     public static final class Environment {
         public final String id;
         public final String displayName;
+        public final EyeInsideConfigSchema config;
         public final List<Model> models;
 
-        private Environment(String id, String displayName, List<Model> models) {
+        private Environment(String id, String displayName,
+                            EyeInsideConfigSchema config, List<Model> models) {
             this.id = id;
             this.displayName = displayName;
+            this.config = config;
             this.models = Collections.unmodifiableList(models);
         }
 
@@ -104,6 +109,8 @@ public final class BackendCapabilities {
             JsonObject environment = environmentElement.getAsJsonObject();
             String environmentId = requiredString(environment, "id");
             String environmentName = optionalString(environment, "displayName", environmentId);
+            EyeInsideConfigSchema environmentConfig =
+                    EyeInsideConfigSchema.parse(environment.get("config"), environmentName);
 
             JsonElement modelsElement = environment.get("models");
             if (modelsElement == null || !modelsElement.isJsonArray()) {
@@ -124,9 +131,12 @@ public final class BackendCapabilities {
                 boolean available = !model.has("available")
                         || model.get("available").getAsBoolean();
                 String reason = optionalString(model, "reason", "");
-                models.add(new Model(modelId, kind, displayName, available, reason));
+                EyeInsideConfigSchema modelConfig =
+                        EyeInsideConfigSchema.parse(model.get("config"), displayName);
+                models.add(new Model(modelId, kind, displayName, available, reason, modelConfig));
             }
-            environments.add(new Environment(environmentId, environmentName, models));
+            environments.add(new Environment(
+                    environmentId, environmentName, environmentConfig, models));
         }
         return new BackendCapabilities(environments);
     }

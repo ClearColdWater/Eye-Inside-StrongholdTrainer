@@ -5,6 +5,7 @@ import io.github.mjtb49.strongholdtrainer.api.StrongholdTreeAccessor;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPath;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPathEntry;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPathListener;
+import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.structure.StrongholdGenerator;
 import net.minecraft.structure.StructurePiece;
@@ -14,6 +15,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -186,6 +188,21 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
             if (isFrontier(hash, knownObserved)) {
                 batch.add(hash);
                 knownObserved.add(hash);
+                batchEnd = index + 1;
+                index++;
+                continue;
+            }
+
+            if (OptionTracker.getBoolean(OptionTracker.Option.ALLOW_WORMHOLES)) {
+                List<Long> chain = new ArrayList<>();
+                Long cursor = hash;
+                while (cursor != null && !knownObserved.contains(cursor)) {
+                    chain.add(cursor);
+                    cursor = parentByHash.get(cursor);
+                }
+                Collections.reverse(chain);
+                batch.addAll(chain);
+                knownObserved.addAll(chain);
                 batchEnd = index + 1;
                 index++;
                 continue;

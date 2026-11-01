@@ -25,7 +25,9 @@ public class OptionTracker {
         EYE_INSIDE_ENVIRONMENT("eye_inside_environment", new JsonPrimitive("short_sighted"), "Environment", "The Eye Inside environment."),
         EYE_BELIEF_MODEL("eye_belief_model", new JsonPrimitive("eye_belief"), "Eye Belief", "The Eye Belief sampler used by Eye Inside."),
         GROUND_TRUTH("groundTruth", true, "Ground Truth", "Shows the door that leads to the portal room."),
-        PREDICTED("predicted", true, "Predicted", "Shows the door predicted by the active model.");
+        PREDICTED("predicted", true, "Predicted", "Shows the door predicted by the active model."),
+        ALLOW_WORMHOLES("allowWormholes", false, "Allow Wormholes", "When enabled, a jump to an unobserved non-frontier room is decomposed into consecutive ancestor action frontier steps. When disabled, such rooms are ignored and hints are hidden."),
+        EYE_INSIDE_CONFIG("eyeInsideConfig", new JsonObject(), "Eye Inside Config", "Configuration for Eye Inside environments and models.");
 
         private static final HashMap<String, Option> strToOption = new HashMap<>();
 

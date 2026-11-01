@@ -30,13 +30,23 @@ public final class EyeInsideSession {
         backend.request("select_model", params, SELECT_TIMEOUT_MS);
     }
 
-    public BeliefDigest begin(long worldSeed, int chunkX, int chunkZ)
+    public BeliefDigest begin(long worldSeed, int chunkX, int chunkZ,
+                              JsonObject config)
             throws BackendException {
         JsonObject params = new JsonObject();
         params.addProperty("worldSeed", worldSeed);
         params.addProperty("chunkX", chunkX);
         params.addProperty("chunkZ", chunkZ);
+        if (config != null) {
+            params.add("config", config);
+        }
         return parseDigest(backend.request("begin", params, ANALYSIS_TIMEOUT_MS));
+    }
+
+    public void configure(JsonObject config) throws BackendException {
+        JsonObject params = new JsonObject();
+        params.add("config", config);
+        backend.request("configure", params, SELECT_TIMEOUT_MS);
     }
 
     public BeliefDigest step(List<Long> actionFrontiers) throws BackendException {

@@ -1,5 +1,6 @@
 package io.github.mjtb49.strongholdtrainer.eyeinside;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
 import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
@@ -334,11 +335,15 @@ public final class EyeInsideRuntime {
         }
         scheduler.execute(() -> {
             try {
-                current.selectEnvironment(OptionTracker.getString(
-                        OptionTracker.Option.EYE_INSIDE_ENVIRONMENT));
-                current.selectModel(OptionTracker.getString(
-                        OptionTracker.Option.EYE_BELIEF_MODEL));
-                BeliefDigest digest = current.begin(worldSeed, chunkX, chunkZ);
+                String environmentId = OptionTracker.getString(
+                        OptionTracker.Option.EYE_INSIDE_ENVIRONMENT);
+                String modelId = OptionTracker.getString(
+                        OptionTracker.Option.EYE_BELIEF_MODEL);
+                current.selectEnvironment(environmentId);
+                current.selectModel(modelId);
+                JsonObject config = EyeInsideSettings.buildConfigPayload(
+                        capabilities, environmentId, modelId);
+                BeliefDigest digest = current.begin(worldSeed, chunkX, chunkZ, config);
                 MinecraftClient.getInstance().execute(() -> {
                     if (session == current && sessionGeneration.get() == currentGeneration) {
                         onSuccess.accept(digest);
@@ -406,6 +411,28 @@ public final class EyeInsideRuntime {
                 new JsonPrimitive(environment));
         OptionTracker.writeOptions();
         refreshRooms();
+    }
+
+    public void configure() {
+        EyeInsideSession current = session;
+        if (current == null) {
+            refreshRooms();
+            return;
+        }
+        String environmentId = OptionTracker.getString(
+                OptionTracker.Option.EYE_INSIDE_ENVIRONMENT);
+        String modelId = OptionTracker.getString(
+                OptionTracker.Option.EYE_BELIEF_MODEL);
+        JsonObject config = EyeInsideSettings.buildConfigPayload(
+                capabilities, environmentId, modelId);
+        scheduler.execute(() -> {
+            try {
+                current.configure(config);
+                refreshRooms();
+            } catch (BackendException e) {
+                LOGGER.warn("Eye Inside configure failed: {}", e.getMessage());
+            }
+        });
     }
 
     public void refreshRooms() {

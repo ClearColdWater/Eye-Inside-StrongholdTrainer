@@ -6,6 +6,7 @@ import io.github.mjtb49.strongholdtrainer.eyeinside.BackendCapabilities;
 import io.github.mjtb49.strongholdtrainer.eyeinside.BackendState;
 import io.github.mjtb49.strongholdtrainer.eyeinside.BackendStatus;
 import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideRuntime;
+import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideSettings;
 import io.github.mjtb49.strongholdtrainer.eyeinside.Pipeline;
 import io.github.mjtb49.strongholdtrainer.ml.StrongholdMachineLearning;
 import io.github.mjtb49.strongholdtrainer.ml.model.StrongholdModel;
@@ -28,7 +29,8 @@ public class STOptionsScreen extends Screen {
             OptionTracker.Option.ALLOW_SCUFFED,
             OptionTracker.Option.CUSTOM_INVENTORY,
             OptionTracker.Option.FILL_PORTAL,
-            OptionTracker.Option.PRE19_MODE
+            OptionTracker.Option.PRE19_MODE,
+            OptionTracker.Option.ALLOW_WORMHOLES
     };
     private final Screen parent;
     private String selectedModel;
@@ -122,22 +124,16 @@ public class STOptionsScreen extends Screen {
         eyeInsideEnvironmentSettingsButton = new ButtonWidget(
                 this.width / 2 - 155, settingsY, 150, 20,
                 new LiteralText("Environment Settings..."),
-                button -> {
-                },
-                (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
-                        textRenderer.wrapLines(new LiteralText(
-                                "Environment settings will be available in R2b."), 128),
-                        mouseX, mouseY));
+                button -> openEnvironmentSettings(),
+                (button, matrices, mouseX, mouseY) ->
+                        renderEnvironmentSettingsTooltip(matrices, mouseX, mouseY));
         eyeInsideEnvironmentSettingsButton.active = false;
         eyeInsideModelSettingsButton = new ButtonWidget(
                 this.width / 2 + 5, settingsY, 150, 20,
                 new LiteralText("Model Settings..."),
-                button -> {
-                },
-                (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
-                        textRenderer.wrapLines(new LiteralText(
-                                "Model settings will be available in R2b."), 128),
-                        mouseX, mouseY));
+                button -> openModelSettings(),
+                (button, matrices, mouseX, mouseY) ->
+                        renderModelSettingsTooltip(matrices, mouseX, mouseY));
         eyeInsideModelSettingsButton.active = false;
         this.addButton(eyeInsideEnvironmentSettingsButton);
         this.addButton(eyeInsideModelSettingsButton);
@@ -179,6 +175,7 @@ public class STOptionsScreen extends Screen {
                     buttonWidget -> {
                         OptionTracker.setOption(option,
                                 new JsonPrimitive(!OptionTracker.getBoolean(option)));
+                        OptionTracker.writeOptions();
                         buttonWidget.setMessage(new LiteralText(option.label + ": ")
                                 .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))));
                         refreshRooms();
@@ -245,6 +242,12 @@ public class STOptionsScreen extends Screen {
                         .append(new LiteralText(modelName).formatted(Formatting.GRAY)));
                 eyeInsideEnvironmentButton.active = environment != null;
                 eyeInsideModelButton.active = model != null;
+                eyeInsideEnvironmentSettingsButton.active =
+                        environment != null && environment.config != null
+                                && environment.config.hasFields();
+                eyeInsideModelSettingsButton.active =
+                        model != null && model.config != null
+                                && model.config.hasFields();
             } else {
                 String suffix = eyeInsideStatusSuffix(status);
                 Formatting color = eyeInsideStatusColor(status);
@@ -335,6 +338,79 @@ public class STOptionsScreen extends Screen {
 
     private static long secondsUntil(long timestamp) {
         return Math.max(1L, (timestamp - System.currentTimeMillis() + 999L) / 1000L);
+    }
+
+    private void openEnvironmentSettings() {
+        BackendCapabilities.Environment environment = activeEnvironment();
+        if (environment == null || environment.config == null
+                || !environment.config.hasFields()) {
+            return;
+        }
+        MinecraftClient.getInstance().openScreen(new EyeInsideConfigScreen(
+                this, EyeInsideSettings.environmentScopeKey(environment.id),
+                environment.config));
+    }
+
+    private void openModelSettings() {
+        BackendCapabilities.Model model = activeModel();
+        if (model == null || model.config == null || !model.config.hasFields()) {
+            return;
+        }
+        MinecraftClient.getInstance().openScreen(new EyeInsideConfigScreen(
+                this, EyeInsideSettings.modelScopeKey(model.id), model.config));
+    }
+
+    private BackendCapabilities.Environment activeEnvironment() {
+        BackendCapabilities capabilities = EyeInsideRuntime.get().getCapabilities();
+        if (capabilities == null) {
+            return null;
+        }
+        BackendCapabilities.Environment environment = capabilities.findEnvironment(
+                OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT));
+        return environment != null ? environment : capabilities.defaultEnvironment();
+    }
+
+    private BackendCapabilities.Model activeModel() {
+        BackendCapabilities.Environment environment = activeEnvironment();
+        if (environment == null) {
+            return null;
+        }
+        BackendCapabilities.Model model = environment.findModel(
+                OptionTracker.getString(OptionTracker.Option.EYE_BELIEF_MODEL));
+        return model != null ? model : environment.defaultModel();
+    }
+
+    private void renderEnvironmentSettingsTooltip(MatrixStack matrices, int mouseX, int mouseY) {
+        BackendStatus status = EyeInsideRuntime.get().getStatus();
+        if (status.state != BackendState.READY) {
+            renderEyeInsideTooltip(matrices, mouseX, mouseY);
+            return;
+        }
+        BackendCapabilities.Environment environment = activeEnvironment();
+        String text = environment != null && environment.config != null
+                && environment.config.hasFields()
+                ? "Configure settings for " + environment.displayName + "."
+                : (environment == null ? "Environment" : environment.displayName)
+                + " has no configurable settings.";
+        this.renderTooltip(matrices,
+                textRenderer.wrapLines(new LiteralText(text), 200),
+                mouseX, mouseY);
+    }
+
+    private void renderModelSettingsTooltip(MatrixStack matrices, int mouseX, int mouseY) {
+        BackendStatus status = EyeInsideRuntime.get().getStatus();
+        if (status.state != BackendState.READY) {
+            renderEyeInsideTooltip(matrices, mouseX, mouseY);
+            return;
+        }
+        BackendCapabilities.Model model = activeModel();
+        String text = model != null && model.config != null && model.config.hasFields()
+                ? "Configure settings for " + model.displayName + "."
+                : (model == null ? "Model" : model.displayName)
+                + " has no configurable settings.";
+        this.renderTooltip(matrices,
+                textRenderer.wrapLines(new LiteralText(text), 200),
+                mouseX, mouseY);
     }
 
     private void renderEyeInsideTooltip(MatrixStack matrices, int mouseX, int mouseY) {
