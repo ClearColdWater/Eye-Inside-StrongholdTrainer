@@ -42,6 +42,7 @@ public class STOptionsScreen extends Screen {
     private ButtonWidget eyeInsideModelSettingsButton;
     private ButtonWidget hintsButton;
     private ButtonWidget hintsSettingsButton;
+    private ButtonWidget resetRunButton;
 
     public STOptionsScreen(Text title, Screen parent) {
         super(title);
@@ -57,7 +58,8 @@ public class STOptionsScreen extends Screen {
         int hintsY = settingsY + 24;
         int optionsY = hintsY + 24;
         int optionRows = (OPTIONS.length + 1) / 2;
-        int backY = Math.max(optionsY + optionRows * 24 + 2, this.height / 6 + 168);
+        int resetY = optionsY + optionRows * 24 + 4;
+        int backY = Math.max(resetY + 24, this.height / 6 + 168);
         selectedModel = OptionTracker.getString(OptionTracker.Option.MODEL);
 
         pipelineButton = new ButtonWidget(this.width / 2 - 155, pipelineY, 310, 20,
@@ -187,6 +189,25 @@ public class STOptionsScreen extends Screen {
             row = !row;
         }
 
+        resetRunButton = new ButtonWidget(this.width / 2 - 155, resetY, 310, 20,
+                new LiteralText("Reset Run to Stronghold Entrance"),
+                buttonWidget -> {
+                    if (client != null && client.getServer() != null) {
+                        client.getServer().execute(() ->
+                                ((MinecraftServerAccessor) client.getServer()).resetCurrentStronghold());
+                        client.openScreen(null);
+                    }
+                },
+                (button, matrices, mouseX, mouseY) -> {
+                    String text = canResetRun()
+                            ? "Teleport back to the current stronghold's starter staircase and restart the run."
+                            : "Only available while inside a stronghold with a valid start room.";
+                    this.renderTooltip(matrices,
+                            textRenderer.wrapLines(new LiteralText(text), 200),
+                            mouseX, mouseY);
+                });
+        this.addButton(resetRunButton);
+
         this.addButton(new ButtonWidget(this.width / 2 - 100, backY, 200, 20,
                 ScreenTexts.BACK,
                 buttonWidget -> MinecraftClient.getInstance().openScreen(this.parent)));
@@ -215,6 +236,9 @@ public class STOptionsScreen extends Screen {
         eyeInsideModelSettingsButton.active = false;
         hintsButton.setMessage(new LiteralText("Hints: ")
                 .append(ON_OFF_MAP.get(OptionTracker.getBoolean(OptionTracker.Option.HINTS))));
+        if (resetRunButton != null) {
+            resetRunButton.active = canResetRun();
+        }
 
         if (eyeInside) {
             BackendStatus status = EyeInsideRuntime.get().getStatus();
@@ -265,6 +289,11 @@ public class STOptionsScreen extends Screen {
         if (client != null && client.getServer() != null) {
             ((MinecraftServerAccessor) client.getServer()).refreshRooms();
         }
+    }
+
+    private boolean canResetRun() {
+        return client != null && client.getServer() != null
+                && ((MinecraftServerAccessor) client.getServer()).canResetStronghold();
     }
 
     private void cycleEnvironment() {
@@ -425,8 +454,7 @@ public class STOptionsScreen extends Screen {
                 break;
             case READY:
                 text.append("Eye Inside backend is ready.\n");
-                text.append("Environment changes apply to the next stronghold.\n");
-                text.append("Eye Belief model changes apply to future analysis.");
+                text.append("Environment and model changes apply immediately to the current stronghold.");
                 break;
             case FAILED:
                 if (status.retryAtMillis > 0) {

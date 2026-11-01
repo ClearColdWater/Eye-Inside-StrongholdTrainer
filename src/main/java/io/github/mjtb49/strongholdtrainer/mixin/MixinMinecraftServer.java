@@ -14,6 +14,10 @@ import io.github.mjtb49.strongholdtrainer.stats.PlayerPathData;
 import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
 import io.github.mjtb49.strongholdtrainer.util.RoomFormatter;
 import io.github.mjtb49.strongholdtrainer.util.TimerHelper;
+import net.minecraft.block.Blocks;
+import net.minecraft.entity.effect.StatusEffect;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.PlayerManager;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -25,6 +29,7 @@ import net.minecraft.text.LiteralText;
 import net.minecraft.text.MutableText;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.UserCache;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.gen.feature.StructureFeature;
 import net.minecraft.world.level.storage.LevelStorage;
@@ -38,10 +43,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.nio.file.Path;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
 
 @Mixin(MinecraftServer.class)
 public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
@@ -214,6 +221,89 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
     @Override
     public StrongholdPath getCurrentPath() {
         return currentPath;
+    }
+
+    @Override
+    public boolean canResetStronghold() {
+        return currentPath != null && currentPath.getStart() != null;
+    }
+
+    @Override
+    public void resetCurrentStronghold() {
+        if (currentPath == null || currentPath.getStart() == null) {
+            return;
+        }
+        StructureStart<?> targetStart = currentPath.getStructureStart();
+        StrongholdGenerator.Start strongholdStart = currentPath.getStart();
+        ServerPlayerEntity player = currentPath.getPlayerEntity();
+        if (player == null && !this.playerManager.getPlayerList().isEmpty()) {
+            player = this.playerManager.getPlayerList().get(0);
+        }
+        if (player == null) {
+            return;
+        }
+
+        renderListener.detach();
+        listener.detach();
+        dimListener.detach();
+        eyeInsideListener.detach();
+        StrongholdTrainer.clearAll();
+        StrongholdTrainer.IS_REVIEWING = false;
+
+        currentPath = null;
+        lastStart = null;
+        lastPiece = null;
+        ticksInStronghold = -1;
+        lastPlayerPosition = null;
+        shouldRefreshRooms = false;
+
+        double blockX = (targetStart.getChunkX() << 4) + 4.5;
+        double blockZ = (targetStart.getChunkZ() << 4) + 4.5;
+        double yFinal = strongholdStart.getBoundingBox().getCenter().getY() - 4;
+        float yaw = 0;
+        if (strongholdStart.getFacing() != null) {
+            switch (strongholdStart.getFacing()) {
+                case NORTH:
+                    yaw = 180;
+                    break;
+                case SOUTH:
+                    yaw = 0;
+                    break;
+                case WEST:
+                    yaw = 90;
+                    break;
+                case EAST:
+                    yaw = -90;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        ServerWorld world = player.getServerWorld();
+        player.teleport(world, blockX, yFinal, blockZ, yaw, 0);
+        BlockPos floorPos = new BlockPos(blockX, yFinal - 1, blockZ);
+        if (!world.getBlockState(floorPos).getMaterial().blocksMovement()) {
+            world.setBlockState(floorPos, Blocks.BARRIER.getDefaultState());
+        }
+        player.setSpawnPoint(world.getRegistryKey(), new BlockPos(blockX, yFinal, blockZ), true, false);
+        player.extinguish();
+        player.heal(20);
+        player.getHungerManager().setSaturationLevelClient(5.0f);
+        player.getHungerManager().setFoodLevel(20);
+
+        Collection<StatusEffect> types = player.getStatusEffects().stream()
+                .map(StatusEffectInstance::getEffectType)
+                .filter(statusEffect -> statusEffect != StatusEffects.NIGHT_VISION)
+                .collect(Collectors.toList());
+        for (StatusEffect statusEffect : types) {
+            player.removeStatusEffect(statusEffect);
+        }
+        if (OptionTracker.getOption(OptionTracker.Option.CUSTOM_INVENTORY).getAsBoolean()) {
+            player.inventory.clear();
+            player.getServer().getCommandManager().execute(
+                    player.getCommandSource(), "/inventory load");
+        }
     }
 
     static {

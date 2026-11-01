@@ -35,7 +35,8 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
     private StrongholdPath path;
     private BeliefDigest beliefDigest;
     private int processedHistorySize;
-    private boolean eligibleAtAttach;
+    private long syncedSessionGeneration = -1L;
+    private boolean completed;
     private boolean initialized;
     private boolean beginInFlight;
     private boolean requestInFlight;
@@ -48,9 +49,9 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         detach();
         this.path = path;
         this.pathGeneration++;
-        this.eligibleAtAttach = path.getStart() != null
-                && Pipeline.current() == Pipeline.EYE_INSIDE;
         this.processedHistorySize = 0;
+        this.syncedSessionGeneration = -1L;
+        this.completed = false;
         this.initialized = false;
         this.beginInFlight = false;
         this.requestInFlight = false;
@@ -62,7 +63,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         buildTreeMaps();
         path.addListener(this);
         EyeInsideRuntime.get().addReadyListener(readyListener);
-        if (!eligibleAtAttach) {
+        if (Pipeline.current() == Pipeline.EYE_INSIDE && path.getStart() == null) {
             renderer.clear();
         }
     }
@@ -80,6 +81,8 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         parentByHash.clear();
         portalBranch.clear();
         beliefDigest = null;
+        syncedSessionGeneration = -1L;
+        completed = false;
         initialized = false;
         beginInFlight = false;
         requestInFlight = false;
@@ -88,23 +91,44 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
 
     @Override
     public void update(StrongholdPath.PathEvent event) {
+        if (Pipeline.current() != Pipeline.EYE_INSIDE) {
+            return;
+        }
+        if (event == StrongholdPath.PathEvent.PATH_COMPLETE) {
+            synchronized (this) {
+                completed = true;
+                pathGeneration++;
+                beginInFlight = false;
+                requestInFlight = false;
+                renderer.clear();
+            }
+            return;
+        }
         if (event != StrongholdPath.PathEvent.PATH_UPDATE) {
             return;
         }
         synchronized (this) {
-            if (path == null || path.getLatest() == null) {
+            if (path == null || path.getStart() == null || path.getLatest() == null
+                    || completed || path.isFinished()) {
+                renderer.clear();
                 return;
             }
-            if (Pipeline.current() != Pipeline.EYE_INSIDE || !eligibleAtAttach) {
+            EyeInsideRuntime runtime = EyeInsideRuntime.get();
+            if (runtime.getSession() == null) {
+                renderer.clear();
                 return;
             }
-            if (EyeInsideRuntime.get().getSession() == null || failed) {
+            if (runtime.getSessionGeneration() != syncedSessionGeneration) {
+                startNewSessionSync();
+                return;
+            }
+            if (failed) {
                 renderer.clear();
                 return;
             }
             if (!initialized) {
                 if (!beginInFlight) {
-                    onBackendReady();
+                    startNewSessionSync();
                 }
                 return;
             }
@@ -114,20 +138,48 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
 
     private void onBackendReady() {
         synchronized (this) {
-            if (path == null || !eligibleAtAttach
-                    || Pipeline.current() != Pipeline.EYE_INSIDE
-                    || initialized || beginInFlight || failed
-                    || path.getStart() == null
-                    || EyeInsideRuntime.get().getSession() == null) {
+            if (path == null || path.getStart() == null
+                    || completed || path.isFinished()
+                    || Pipeline.current() != Pipeline.EYE_INSIDE) {
                 return;
             }
-            StartAccessor start = (StartAccessor) path.getStructureStart();
-            beginInFlight = true;
-            long generation = pathGeneration;
-            EyeInsideRuntime.get().begin(start.getWorldSeed(), start.getChunkX(), start.getChunkZ(),
-                    digest -> onBeginSuccess(generation, digest),
-                    error -> onBeginFailure(generation, error));
+            EyeInsideRuntime runtime = EyeInsideRuntime.get();
+            if (runtime.getSession() == null) {
+                return;
+            }
+            if (runtime.getSessionGeneration() != syncedSessionGeneration
+                    || (!initialized && !beginInFlight && !failed)) {
+                startNewSessionSync();
+            }
         }
+    }
+
+    private void startNewSessionSync() {
+        EyeInsideRuntime runtime = EyeInsideRuntime.get();
+        syncedSessionGeneration = runtime.getSessionGeneration();
+        pathGeneration++;
+        processedHistorySize = 0;
+        observed.clear();
+        beliefDigest = null;
+        initialized = false;
+        beginInFlight = false;
+        requestInFlight = false;
+        failed = false;
+        failureChatSent = false;
+
+        if (historyReachedPortal()) {
+            completed = true;
+            processedHistorySize = path.getHistory().size();
+            renderer.clear();
+            return;
+        }
+
+        StartAccessor start = (StartAccessor) path.getStructureStart();
+        beginInFlight = true;
+        long generation = pathGeneration;
+        runtime.begin(start.getWorldSeed(), start.getChunkX(), start.getChunkZ(),
+                digest -> onBeginSuccess(generation, digest),
+                error -> onBeginFailure(generation, error));
     }
 
     private void onBeginSuccess(long generation, BeliefDigest digest) {
@@ -157,7 +209,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
     }
 
     private void processHistory() {
-        if (path == null || requestInFlight || failed
+        if (path == null || requestInFlight || failed || completed || path.isFinished()
                 || Pipeline.current() != Pipeline.EYE_INSIDE) {
             return;
         }
@@ -170,6 +222,12 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
 
         while (index < history.size()) {
             StrongholdPathEntry entry = history.get(index);
+            if (entry.getCurrentPiece() instanceof StrongholdGenerator.PortalRoom) {
+                completed = true;
+                processedHistorySize = history.size();
+                renderer.clear();
+                return;
+            }
             Long hash = hashOf(entry.getCurrentPiece());
             if (hash == null) {
                 LOGGER.warn("Eye Inside room has no ancestry hash; hiding hints");
@@ -256,6 +314,21 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
             notifyFailure("Eye Inside step failed (" + error.error + ").");
             renderer.clear();
         }
+    }
+
+    private boolean historyReachedPortal() {
+        if (path == null) {
+            return false;
+        }
+        if (path.isFinished()) {
+            return true;
+        }
+        for (StrongholdPathEntry entry : path.getHistory()) {
+            if (entry.getCurrentPiece() instanceof StrongholdGenerator.PortalRoom) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isFrontier(long hash, Set<Long> knownObserved) {

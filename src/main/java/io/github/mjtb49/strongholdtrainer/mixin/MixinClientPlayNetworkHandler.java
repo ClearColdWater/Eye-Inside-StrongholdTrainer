@@ -30,7 +30,11 @@ public abstract class MixinClientPlayNetworkHandler {
         client.player.sendMessage(new LiteralText("Loaded Stronghold Trainer (use /newStronghold to go to a new stronghold, /stinfo help for more help). For licenses and attribution, do /stinfo licenses").formatted(Formatting.AQUA), false);
         client.getServer().getCommandManager().execute(client.getServer().getCommandSource(), "/stinfo licenses");
         Optional<? extends StructureStart<?>> start = client.getServer().getWorld(World.OVERWORLD).getStructureAccessor().getStructuresWithChildren(ChunkSectionPos.from(0, 0, 0), StructureFeature.STRONGHOLD).findFirst();
-        start.ifPresent(structureStart -> client.getServer().getCommandManager().execute(client.getServer().getCommandSource(), "/tp @p 4 " + (((StartAccessor) structureStart).getStart().getBoundingBox().getCenter().getY() - 4) + " 4"));
+        start.ifPresent(structureStart -> {
+            if (((StartAccessor) structureStart).getStart() != null) {
+                client.getServer().getCommandManager().execute(client.getServer().getCommandSource(), "/tp @p 4 " + (((StartAccessor) structureStart).getStart().getBoundingBox().getCenter().getY() - 4) + " 4");
+            }
+        });
     }
 
 }

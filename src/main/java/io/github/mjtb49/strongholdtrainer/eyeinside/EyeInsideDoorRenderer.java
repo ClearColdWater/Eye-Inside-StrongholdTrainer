@@ -10,6 +10,7 @@ import io.github.mjtb49.strongholdtrainer.render.Cuboid;
 import io.github.mjtb49.strongholdtrainer.render.TextRenderer;
 import io.github.mjtb49.strongholdtrainer.util.EntryNode;
 import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
+import net.minecraft.structure.StrongholdGenerator;
 import net.minecraft.structure.StructurePiece;
 import net.minecraft.util.math.BlockBox;
 import net.minecraft.util.math.Box;
@@ -30,12 +31,17 @@ public final class EyeInsideDoorRenderer {
             return;
         }
         if (path == null || path.getStart() == null || path.getLatest() == null
+                || path.isFinished()
                 || !OptionTracker.getBoolean(OptionTracker.Option.HINTS)) {
             clear();
             return;
         }
 
         StructurePiece current = path.getLatest().getCurrentPiece();
+        if (current instanceof StrongholdGenerator.PortalRoom) {
+            clear();
+            return;
+        }
         StrongholdTreeAccessor tree = (StrongholdTreeAccessor) path.getStart();
         Long currentHash = tree.getAncestryHash(current);
         if (currentHash == null || !observed.contains(currentHash)) {

@@ -323,6 +323,10 @@ public final class EyeInsideRuntime {
         return session;
     }
 
+    public long getSessionGeneration() {
+        return sessionGeneration.get();
+    }
+
     public void begin(long worldSeed, int chunkX, int chunkZ,
                       Consumer<BeliefDigest> onSuccess,
                       Consumer<BackendException> onFailure) {
@@ -410,6 +414,7 @@ public final class EyeInsideRuntime {
         OptionTracker.setOption(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT,
                 new JsonPrimitive(environment));
         OptionTracker.writeOptions();
+        sessionGeneration.incrementAndGet();
         refreshRooms();
     }
 
