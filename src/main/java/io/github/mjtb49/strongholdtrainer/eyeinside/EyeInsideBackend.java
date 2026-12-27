@@ -13,6 +13,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.concurrent.TimeUnit;
 
 public final class EyeInsideBackend {
+    private static final int PROTOCOL = 2;
     private static final int STARTUP_TIMEOUT_MS = 10000;
     private static final int ACCEPT_POLL_MS = 250;
     private static final int REQUEST_TIMEOUT_MS = 5000;
@@ -64,7 +65,7 @@ public final class EyeInsideBackend {
             connection = new BackendConnection(socket, this::onConnectionClosed);
 
             JsonObject helloParams = new JsonObject();
-            helloParams.addProperty("protocol", 1);
+            helloParams.addProperty("protocol", PROTOCOL);
             helloParams.addProperty("modVersion", modVersion);
             JsonObject helloResult;
             try {
@@ -75,7 +76,7 @@ public final class EyeInsideBackend {
                 }
                 throw e;
             }
-            if (helloResult.get("protocol").getAsInt() != 1) {
+            if (helloResult.get("protocol").getAsInt() != PROTOCOL) {
                 throw new BackendException(BackendError.PROTOCOL_MISMATCH,
                         "backend protocol " + helloResult.get("protocol").getAsInt());
             }
@@ -123,7 +124,7 @@ public final class EyeInsideBackend {
         }
     }
 
-    private void onConnectionClosed() {
+    private synchronized void onConnectionClosed() {
         if (!ready || closing) {
             return;
         }
@@ -137,7 +138,16 @@ public final class EyeInsideBackend {
         if (!ready || current == null) {
             throw new BackendException(BackendError.IO_ERROR, "backend not ready");
         }
-        return current.request(command, params, timeoutMs);
+        try {
+            return current.request(command, params, timeoutMs);
+        } catch (BackendException e) {
+            // Timeouts close the socket locally, bypassing the reader's EOF
+            // callback. The next connection must replay the active path.
+            if (e.error == BackendError.REQUEST_TIMEOUT || e.error == BackendError.IO_ERROR) {
+                onConnectionClosed();
+            }
+            throw e;
+        }
     }
 
     public Path getLogFile() {

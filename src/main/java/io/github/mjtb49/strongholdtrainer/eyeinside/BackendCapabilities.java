@@ -9,6 +9,22 @@ import java.util.Collections;
 import java.util.List;
 
 public final class BackendCapabilities {
+    public static final class FilterCore {
+        public final String id, name, version;
+        public final List<ParticleSettings.Field> fields;
+
+        private FilterCore(JsonObject spec) throws BackendException {
+            id = requiredString(spec, "id");
+            name = requiredString(spec, "name");
+            version = requiredString(spec, "version");
+            List<ParticleSettings.Field> parsed = new ArrayList<>();
+            for (JsonElement field : spec.getAsJsonArray("fields")) {
+                parsed.add(new ParticleSettings.Field(field.getAsJsonObject()));
+            }
+            fields = Collections.unmodifiableList(parsed);
+        }
+    }
+
     public static final class Model {
         public final String id;
         public final String kind;
@@ -63,10 +79,36 @@ public final class BackendCapabilities {
 
     public final int environmentCount;
     public final List<Environment> environments;
+    public final List<FilterCore> cores;
+    public final FilterCore defaultCore;
+    public final int threads;
 
-    private BackendCapabilities(List<Environment> environments) {
+    private BackendCapabilities(List<Environment> environments, JsonObject result)
+            throws BackendException {
         this.environments = Collections.unmodifiableList(environments);
         this.environmentCount = environments.size();
+        try {
+            List<FilterCore> parsed = new ArrayList<>();
+            for (JsonElement core : result.getAsJsonArray("cores")) {
+                parsed.add(new FilterCore(core.getAsJsonObject()));
+            }
+            cores = Collections.unmodifiableList(parsed);
+            defaultCore = findCore(requiredString(result, "default_core"));
+            threads = result.get("threads").getAsInt();
+            if (defaultCore == null || threads <= 0) {
+                throw new IllegalArgumentException("Invalid default core or thread count");
+            }
+        } catch (RuntimeException e) {
+            throw new BackendException(BackendError.CAPABILITIES_INVALID,
+                    "Invalid particle filter configuration: " + e.getMessage(), e);
+        }
+    }
+
+    public FilterCore findCore(String id) {
+        for (FilterCore core : cores) {
+            if (core.id.equals(id)) return core;
+        }
+        return null;
     }
 
     public Environment findEnvironment(String environmentId) {
@@ -138,7 +180,7 @@ public final class BackendCapabilities {
             environments.add(new Environment(
                     environmentId, environmentName, environmentConfig, models));
         }
-        return new BackendCapabilities(environments);
+        return new BackendCapabilities(environments, result);
     }
 
     private static String requiredString(JsonObject object, String name)

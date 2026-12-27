@@ -12,6 +12,55 @@ public final class EyeInsideSettings {
     private EyeInsideSettings() {
     }
 
+    public static boolean showStandardError() {
+        return OptionTracker.getBoolean(OptionTracker.Option.EYE_STANDARD_ERROR);
+    }
+
+    public static boolean showDoorEss() {
+        return OptionTracker.getBoolean(OptionTracker.Option.EYE_DOOR_ESS);
+    }
+
+    public static boolean showEvidenceEss() {
+        return OptionTracker.getBoolean(OptionTracker.Option.EYE_EVIDENCE_ESS);
+    }
+
+    public static boolean showSamplingDetails() {
+        return OptionTracker.getBoolean(OptionTracker.Option.EYE_SAMPLING_DETAILS);
+    }
+
+    public static boolean paused() {
+        return OptionTracker.getBoolean(OptionTracker.Option.EYE_PAUSED);
+    }
+
+    public static void togglePause() {
+        OptionTracker.setOption(OptionTracker.Option.EYE_PAUSED, new JsonPrimitive(!paused()));
+        OptionTracker.writeOptions();
+        EyeInsideRuntime.get().configure();
+    }
+
+    private static JsonObject particleConfig() {
+        JsonElement config = rootConfig().get(modelScopeKey("eye_belief"));
+        return config != null && config.isJsonObject() ? config.getAsJsonObject() : new JsonObject();
+    }
+
+    public static String repetitionMode() {
+        JsonElement mode = particleConfig().get("repetition_mode");
+        return mode != null && mode.isJsonPrimitive() && ParticleSettings.MODES.contains(mode.getAsString())
+                ? mode.getAsString() : "single";
+    }
+
+    public static ParticleSettings loadParticles(BackendCapabilities capabilities) {
+        return new ParticleSettings(capabilities, particleConfig());
+    }
+
+    public static void saveParticles(ParticleSettings draft) {
+        JsonObject root = copyRootConfig();
+        root.add(modelScopeKey("eye_belief"), draft.snapshot());
+        OptionTracker.setOption(OptionTracker.Option.EYE_INSIDE_CONFIG, root);
+        OptionTracker.writeOptions();
+        EyeInsideRuntime.get().configure();
+    }
+
     public static String environmentScopeKey(String environmentId) {
         return "environment:" + environmentId;
     }
@@ -75,9 +124,12 @@ public final class EyeInsideSettings {
         payload.add("environment", toJsonObject(loadValues(
                 environmentScopeKey(environmentId),
                 environment == null ? null : environment.config)));
-        payload.add("model", toJsonObject(loadValues(
-                modelScopeKey(modelId),
-                model == null ? null : model.config)));
+        if ("eye_belief".equals(modelId) && capabilities != null) {
+            payload.add("model", loadParticles(capabilities).payload(paused()));
+        } else {
+            payload.add("model", toJsonObject(loadValues(
+                    modelScopeKey(modelId), model == null ? null : model.config)));
+        }
         return payload;
     }
 

@@ -13,7 +13,6 @@ import org.apache.logging.log4j.Logger;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -28,6 +27,7 @@ public final class EyeInsideRuntime {
     private static final int MAX_RESTARTS = 5;
     private static final long[] RESTART_DELAYS_MS = {2000, 4000, 8000, 16000, 30000};
     private static final long STABLE_RESET_MS = 30000L;
+    private static final long POLL_MS = 100L;
     private static final Logger LOGGER = LogManager.getLogger();
 
     private final Path root = FabricLoader.getInstance().getGameDir().resolve(".eye_inside");
@@ -50,7 +50,9 @@ public final class EyeInsideRuntime {
     private volatile BackendCapabilities capabilities;
     private volatile EyeInsideSession session;
     private final AtomicLong sessionGeneration = new AtomicLong();
-    private final List<Runnable> readyListeners = new CopyOnWriteArrayList<>();
+    private final AtomicLong sampleGeneration = new AtomicLong();
+    private volatile EyeInsidePathListener pathListener;
+    private volatile boolean observing;
     private volatile boolean initialized;
     private volatile boolean shuttingDown;
     private volatile int retryAttempt;
@@ -89,8 +91,12 @@ public final class EyeInsideRuntime {
     public void onPipelineChanged(Pipeline pipeline) {
         if (pipeline == Pipeline.EYE_INSIDE) {
             ensureStarted(true);
+            if (session != null) notifyReady();
         } else {
             cancelRetry();
+            EyeInsidePathListener listener = pathListener;
+            if (listener != null) listener.suspend();
+            else stop();
         }
         refreshRooms();
     }
@@ -141,11 +147,11 @@ public final class EyeInsideRuntime {
             attempt = new EyeInsideBackend(config, modVersion, this::onBackendClosed);
             backend = attempt;
             BackendCapabilities newCapabilities = attempt.start();
-            capabilities = newCapabilities;
             EyeInsideSession newSession = new EyeInsideSession(attempt);
-            session = newSession;
-            sessionGeneration.incrementAndGet();
             configureSelection(newCapabilities, newSession);
+            capabilities = newCapabilities;
+            sessionGeneration.incrementAndGet();
+            session = newSession;
             status.set(BackendStatus.ready(newCapabilities.environmentCount,
                     attempt.getBackendVersion(), attempt.getLogFile()));
             boolean recovered = this.recovering;
@@ -290,6 +296,7 @@ public final class EyeInsideRuntime {
 
         target.selectEnvironment(environment.id);
         target.selectModel(model.id);
+        target.configure(EyeInsideSettings.buildConfigPayload(caps, environment.id, model.id));
         OptionTracker.setOption(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT,
                 new JsonPrimitive(environment.id));
         OptionTracker.setOption(OptionTracker.Option.EYE_BELIEF_MODEL,
@@ -298,21 +305,29 @@ public final class EyeInsideRuntime {
     }
 
     private void notifyReady() {
-        for (Runnable listener : readyListeners) {
-            listener.run();
-        }
+        EyeInsidePathListener listener = pathListener;
+        if (listener != null) listener.onBackendReady();
         refreshRooms();
     }
 
-    public void addReadyListener(Runnable listener) {
-        readyListeners.add(listener);
+    void attachPath(EyeInsidePathListener listener) {
+        pathListener = listener;
         if (session != null && Pipeline.current() == Pipeline.EYE_INSIDE) {
-            MinecraftClient.getInstance().execute(listener);
+            MinecraftClient.getInstance().execute(listener::onBackendReady);
         }
     }
 
-    public void removeReadyListener(Runnable listener) {
-        readyListeners.remove(listener);
+    void detachPath(EyeInsidePathListener listener) {
+        if (pathListener == listener) {
+            pathListener = null;
+            stop();
+        }
+    }
+
+    public void onWorldLeave() {
+        EyeInsidePathListener listener = pathListener;
+        if (listener != null) listener.detach();
+        else stop();
     }
 
     public BackendCapabilities getCapabilities() {
@@ -327,117 +342,164 @@ public final class EyeInsideRuntime {
         return sessionGeneration.get();
     }
 
-    public void begin(long worldSeed, int chunkX, int chunkZ,
-                      Consumer<BeliefDigest> onSuccess,
-                      Consumer<BackendException> onFailure) {
-        EyeInsideSession current = session;
-        long currentGeneration = sessionGeneration.get();
-        if (current == null) {
-            MinecraftClient.getInstance().execute(() -> onFailure.accept(new BackendException(
+    @FunctionalInterface
+    private interface Request<T> {
+        T execute(EyeInsideSession target) throws BackendException;
+    }
+
+    // The wire has no request IDs. All IO, including UI previews and poll,
+    // uses one executor. Never block the client or server tick on a reply.
+    private <T> void request(Request<T> action, Consumer<T> success,
+                             Consumer<BackendException> failure) {
+        EyeInsideSession target = session;
+        long generation = sessionGeneration.get();
+        if (shuttingDown) return;
+        if (target == null) {
+            MinecraftClient.getInstance().execute(() -> failure.accept(new BackendException(
                     BackendError.IO_ERROR, "Eye Inside session is not ready")));
             return;
         }
         scheduler.execute(() -> {
+            if (target != session || generation != sessionGeneration.get()) return;
             try {
-                String environmentId = OptionTracker.getString(
-                        OptionTracker.Option.EYE_INSIDE_ENVIRONMENT);
-                String modelId = OptionTracker.getString(
-                        OptionTracker.Option.EYE_BELIEF_MODEL);
-                current.selectEnvironment(environmentId);
-                current.selectModel(modelId);
-                JsonObject config = EyeInsideSettings.buildConfigPayload(
-                        capabilities, environmentId, modelId);
-                BeliefDigest digest = current.begin(worldSeed, chunkX, chunkZ, config);
+                T result = action.execute(target);
                 MinecraftClient.getInstance().execute(() -> {
-                    if (session == current && sessionGeneration.get() == currentGeneration) {
-                        onSuccess.accept(digest);
+                    if (target == session && generation == sessionGeneration.get()) {
+                        success.accept(result);
                     }
                 });
-            } catch (BackendException e) {
+            } catch (BackendException | RuntimeException error) {
+                BackendException cause = error instanceof BackendException ? (BackendException) error
+                        : new BackendException(BackendError.INTERNAL, error.getMessage(), error);
                 MinecraftClient.getInstance().execute(() -> {
-                    if (session == current && sessionGeneration.get() == currentGeneration) {
-                        onFailure.accept(e);
+                    if (target == session && generation == sessionGeneration.get()) {
+                        failure.accept(cause);
                     }
                 });
             }
         });
     }
 
-    public void step(List<Long> actionFrontiers,
-                     Consumer<BeliefDigest> onSuccess,
-                     Consumer<BackendException> onFailure) {
-        EyeInsideSession current = session;
-        long currentGeneration = sessionGeneration.get();
-        if (current == null) {
-            MinecraftClient.getInstance().execute(() -> onFailure.accept(new BackendException(
-                    BackendError.IO_ERROR, "Eye Inside session is not ready")));
-            return;
+    // A pending step must still be acknowledged after an unrelated configure.
+    // Only its sampling result is obsolete. Replay is reserved for a new session.
+    private synchronized void sampleRequest(Request<EyeInsideSession.Update> action,
+                                            Runnable accepted, Consumer<BackendException> failure) {
+        long token = sampleGeneration.incrementAndGet();
+        request(action, update -> {
+            accepted.run();
+            publish(token, update, false);
+        }, failure);
+    }
+
+    boolean isCurrentSample(long token) {
+        return observing && sampleGeneration.get() == token && !shuttingDown
+                && session != null && Pipeline.current() == Pipeline.EYE_INSIDE;
+    }
+
+    private void publish(long token, EyeInsideSession.Update update, boolean polling) {
+        if (!isCurrentSample(token)) return;
+        EyeInsidePathListener listener = pathListener;
+        if (listener != null) listener.onSample(token, update.digest, polling);
+        if (update.running) {
+            // Schedule the next poll only after this reply reached Minecraft.
+            // At most one is pending even when a frame takes a long time.
+            scheduler.schedule(() -> poll(token), POLL_MS, TimeUnit.MILLISECONDS);
         }
-        scheduler.execute(() -> {
-            try {
-                BeliefDigest digest = current.step(actionFrontiers);
-                MinecraftClient.getInstance().execute(() -> {
-                    if (session == current && sessionGeneration.get() == currentGeneration) {
-                        onSuccess.accept(digest);
-                    }
-                });
-            } catch (BackendException e) {
-                MinecraftClient.getInstance().execute(() -> {
-                    if (session == current && sessionGeneration.get() == currentGeneration) {
-                        onFailure.accept(e);
-                    }
-                });
-            }
+    }
+
+    private void poll(long token) {
+        if (!isCurrentSample(token)) return;
+        request(EyeInsideSession::poll, update -> publish(token, update, true), error -> {
+            if (isCurrentSample(token)) reportFailure("poll", error);
         });
+    }
+
+    public synchronized void begin(long worldSeed, int chunkX, int chunkZ,
+                                   Runnable accepted, Consumer<BackendException> failure) {
+        String environment = OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT);
+        String model = OptionTracker.getString(OptionTracker.Option.EYE_BELIEF_MODEL);
+        JsonObject config = EyeInsideSettings.buildConfigPayload(capabilities, environment, model);
+        observing = true;
+        sampleRequest(current -> {
+            current.selectEnvironment(environment);
+            current.selectModel(model);
+            return current.begin(worldSeed, chunkX, chunkZ, config);
+        }, accepted, failure);
+    }
+
+    public void step(List<Long> actionFrontiers, Runnable accepted,
+                     Consumer<BackendException> failure) {
+        sampleRequest(current -> current.step(actionFrontiers), accepted, failure);
+    }
+
+    public synchronized void stop() {
+        sampleGeneration.incrementAndGet();
+        if (!observing) return;
+        observing = false;
+        if (session != null) {
+            request(current -> {
+                current.stop();
+                return null;
+            }, ignored -> {}, error -> reportFailure("stop", error));
+        }
     }
 
     public void selectModel(String model) {
-        OptionTracker.setOption(OptionTracker.Option.EYE_BELIEF_MODEL,
-                new JsonPrimitive(model));
+        if (model.equals(OptionTracker.getString(OptionTracker.Option.EYE_BELIEF_MODEL))) return;
+        OptionTracker.setOption(OptionTracker.Option.EYE_BELIEF_MODEL, new JsonPrimitive(model));
         OptionTracker.writeOptions();
-        EyeInsideSession current = session;
-        if (current == null) {
-            refreshRooms();
-            return;
-        }
-        scheduler.execute(() -> {
-            try {
+        if (session != null) {
+            request(current -> {
                 current.selectModel(model);
-                refreshRooms();
-            } catch (BackendException e) {
-                LOGGER.warn("Eye Inside model selection failed: {}", e.getMessage());
-            }
-        });
+                return null;
+            }, ignored -> configure(), error -> reportFailure("model selection", error));
+        }
     }
 
     public void selectEnvironment(String environment) {
-        OptionTracker.setOption(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT,
-                new JsonPrimitive(environment));
+        if (environment.equals(OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT))) return;
+        OptionTracker.setOption(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT, new JsonPrimitive(environment));
         OptionTracker.writeOptions();
         sessionGeneration.incrementAndGet();
-        refreshRooms();
+        stop();
+        notifyReady();
     }
 
-    public void configure() {
-        EyeInsideSession current = session;
-        if (current == null) {
-            refreshRooms();
-            return;
-        }
-        String environmentId = OptionTracker.getString(
-                OptionTracker.Option.EYE_INSIDE_ENVIRONMENT);
-        String modelId = OptionTracker.getString(
-                OptionTracker.Option.EYE_BELIEF_MODEL);
-        JsonObject config = EyeInsideSettings.buildConfigPayload(
-                capabilities, environmentId, modelId);
-        scheduler.execute(() -> {
-            try {
-                current.configure(config);
-                refreshRooms();
-            } catch (BackendException e) {
-                LOGGER.warn("Eye Inside configure failed: {}", e.getMessage());
-            }
+    public synchronized void configure() {
+        BackendCapabilities caps = capabilities;
+        if (session == null || caps == null) return;
+        JsonObject config = EyeInsideSettings.buildConfigPayload(caps,
+                OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT),
+                OptionTracker.getString(OptionTracker.Option.EYE_BELIEF_MODEL));
+        long token = sampleGeneration.incrementAndGet();
+        request(current -> current.configure(config), update -> publish(token, update, false), error -> {
+            if (sampleGeneration.get() != token) return;
+            reportFailure("configure", error);
+            poll(token);
         });
+    }
+
+    public void preview(JsonObject params, Consumer<JsonObject> success,
+                        Consumer<BackendException> failure) {
+        request(current -> current.preview(params), success, failure);
+    }
+
+    public synchronized void reloadCores(Consumer<BackendCapabilities> success,
+                                         Consumer<BackendException> failure) {
+        long token = sampleGeneration.incrementAndGet();
+        request(EyeInsideSession::reloadCores, updated -> {
+            capabilities = updated;
+            success.accept(updated);
+            configure();
+        }, error -> {
+            failure.accept(error);
+            poll(token);
+        });
+    }
+
+    private static void reportFailure(String action, BackendException error) {
+        LOGGER.warn("Eye Inside {} failed: {} {}", action, error.error, error.getMessage());
+        sendChat("Could not " + action + " (" + error.getMessage() + ").", Formatting.RED);
     }
 
     public void refreshRooms() {
@@ -448,6 +510,8 @@ public final class EyeInsideRuntime {
     }
 
     private void closeBackend() {
+        sampleGeneration.incrementAndGet();
+        observing = false;
         EyeInsideBackend current = backend;
         backend = null;
         session = null;

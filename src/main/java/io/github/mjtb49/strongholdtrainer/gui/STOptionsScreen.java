@@ -43,6 +43,7 @@ public class STOptionsScreen extends Screen {
     private ButtonWidget hintsButton;
     private ButtonWidget hintsSettingsButton;
     private ButtonWidget resetRunButton;
+    private ButtonWidget pauseButton;
 
     public STOptionsScreen(Text title, Screen parent) {
         super(title);
@@ -189,6 +190,16 @@ public class STOptionsScreen extends Screen {
             row = !row;
         }
 
+        pauseButton = new ButtonWidget(this.width / 2 + 5, y, 150, 20,
+                new LiteralText("Pause Sampling"), button -> {
+                    EyeInsideSettings.togglePause();
+                    refreshPipelineWidgets();
+                }, (button, matrices, mouseX, mouseY) -> renderTooltip(matrices,
+                        textRenderer.wrapLines(new LiteralText("single".equals(EyeInsideSettings.repetitionMode())
+                                ? "Choose Fixed or Continuous to enable pausing."
+                                : EyeInsideSettings.paused() ? "Resume repetitions for the current observation."
+                                : OptionTracker.Option.EYE_PAUSED.tooltip), 220), mouseX, mouseY));
+        this.addButton(pauseButton);
         resetRunButton = new ButtonWidget(this.width / 2 - 155, resetY, 310, 20,
                 new LiteralText("Reset Run to Stronghold Entrance"),
                 buttonWidget -> {
@@ -225,6 +236,10 @@ public class STOptionsScreen extends Screen {
         }
         Pipeline pipeline = Pipeline.current();
         boolean eyeInside = pipeline == Pipeline.EYE_INSIDE;
+        pauseButton.visible = eyeInside;
+        pauseButton.active = eyeInside && EyeInsideRuntime.get().getStatus().state == BackendState.READY
+                && !"single".equals(EyeInsideSettings.repetitionMode());
+        pauseButton.setMessage(new LiteralText(EyeInsideSettings.paused() ? "Resume Sampling" : "Pause Sampling"));
         pipelineButton.setMessage(new LiteralText("ML Pipeline: " + pipeline.displayName));
         nativeModelButton.visible = !eyeInside;
         nativeModelButton.active = !eyeInside;
@@ -269,9 +284,7 @@ public class STOptionsScreen extends Screen {
                 eyeInsideEnvironmentSettingsButton.active =
                         environment != null && environment.config != null
                                 && environment.config.hasFields();
-                eyeInsideModelSettingsButton.active =
-                        model != null && model.config != null
-                                && model.config.hasFields();
+                eyeInsideModelSettingsButton.active = hasModelSettings(model);
             } else {
                 String suffix = eyeInsideStatusSuffix(status);
                 Formatting color = eyeInsideStatusColor(status);
@@ -380,8 +393,18 @@ public class STOptionsScreen extends Screen {
                 environment.config));
     }
 
+    private boolean hasModelSettings(BackendCapabilities.Model model) {
+        return model != null && ("eye_belief".equals(model.id)
+                || (model.config != null && model.config.hasFields()));
+    }
+
     private void openModelSettings() {
         BackendCapabilities.Model model = activeModel();
+        BackendCapabilities caps = EyeInsideRuntime.get().getCapabilities();
+        if (model != null && "eye_belief".equals(model.id) && caps != null) {
+            MinecraftClient.getInstance().openScreen(new ParticleSettingsScreen(this, caps));
+            return;
+        }
         if (model == null || model.config == null || !model.config.hasFields()) {
             return;
         }
@@ -433,7 +456,7 @@ public class STOptionsScreen extends Screen {
             return;
         }
         BackendCapabilities.Model model = activeModel();
-        String text = model != null && model.config != null && model.config.hasFields()
+        String text = hasModelSettings(model)
                 ? "Configure settings for " + model.displayName + "."
                 : (model == null ? "Model" : model.displayName)
                 + " has no configurable settings.";

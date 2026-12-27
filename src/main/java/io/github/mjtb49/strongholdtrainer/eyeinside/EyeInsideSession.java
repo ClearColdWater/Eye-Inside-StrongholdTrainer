@@ -4,9 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public final class EyeInsideSession {
     private static final long ANALYSIS_TIMEOUT_MS = 30000L;
@@ -30,58 +28,64 @@ public final class EyeInsideSession {
         backend.request("select_model", params, SELECT_TIMEOUT_MS);
     }
 
-    public BeliefDigest begin(long worldSeed, int chunkX, int chunkZ,
-                              JsonObject config)
+    public Update begin(long worldSeed, int chunkX, int chunkZ, JsonObject config)
             throws BackendException {
         JsonObject params = new JsonObject();
         params.addProperty("worldSeed", worldSeed);
         params.addProperty("chunkX", chunkX);
         params.addProperty("chunkZ", chunkZ);
-        if (config != null) {
-            params.add("config", config);
-        }
-        return parseDigest(backend.request("begin", params, ANALYSIS_TIMEOUT_MS));
+        params.add("config", config);
+        return new Update(backend.request("begin", params, ANALYSIS_TIMEOUT_MS));
     }
 
-    public void configure(JsonObject config) throws BackendException {
+    public Update configure(JsonObject config) throws BackendException {
         JsonObject params = new JsonObject();
         params.add("config", config);
-        backend.request("configure", params, SELECT_TIMEOUT_MS);
+        return new Update(backend.request("configure", params, SELECT_TIMEOUT_MS));
     }
 
-    public BeliefDigest step(List<Long> actionFrontiers) throws BackendException {
+    public Update step(List<Long> actionFrontiers) throws BackendException {
         JsonArray hashes = new JsonArray();
         for (Long hash : actionFrontiers) {
-            hashes.add(Long.toString(hash));
+            hashes.add(Long.toUnsignedString(hash));
         }
         JsonObject params = new JsonObject();
         params.add("action_frontiers", hashes);
-        return parseDigest(backend.request("step", params, ANALYSIS_TIMEOUT_MS));
+        return new Update(backend.request("step", params, ANALYSIS_TIMEOUT_MS));
     }
 
-    private static BeliefDigest parseDigest(JsonObject result) throws BackendException {
-        JsonElement digestElement = result.get("belief_digest");
-        if (digestElement == null) {
-            return null;
-        }
-        if (!digestElement.isJsonObject()) {
-            throw new BackendException(BackendError.IO_ERROR, "belief_digest must be an object");
-        }
-        JsonObject digest = digestElement.getAsJsonObject();
-        JsonElement probabilitiesElement = digest.get("subtree_portal_prob");
-        if (probabilitiesElement == null || !probabilitiesElement.isJsonObject()) {
-            throw new BackendException(BackendError.IO_ERROR,
-                    "missing subtree_portal_prob");
-        }
+    public Update poll() throws BackendException {
+        return new Update(backend.request("poll", new JsonObject(), SELECT_TIMEOUT_MS));
+    }
 
-        Map<Long, Double> probabilities = new LinkedHashMap<>();
-        for (Map.Entry<String, JsonElement> entry
-                : probabilitiesElement.getAsJsonObject().entrySet()) {
-            probabilities.put(Long.parseLong(entry.getKey()), entry.getValue().getAsDouble());
+    public void stop() throws BackendException {
+        backend.request("stop", new JsonObject(), SELECT_TIMEOUT_MS);
+    }
+
+    public JsonObject preview(JsonObject params) throws BackendException {
+        return backend.request("preview", params, ANALYSIS_TIMEOUT_MS);
+    }
+
+    public BackendCapabilities reloadCores() throws BackendException {
+        return BackendCapabilities.parse(backend.request("reload_cores",
+                new JsonObject(), ANALYSIS_TIMEOUT_MS));
+    }
+
+    public static final class Update {
+        public final boolean running;
+        public final BeliefDigest digest;
+
+        private Update(JsonObject result) throws BackendException {
+            JsonElement active = result.get("running");
+            if (active == null || !active.isJsonPrimitive() || !active.getAsJsonPrimitive().isBoolean()) {
+                throw new BackendException(BackendError.IO_ERROR, "missing running flag");
+            }
+            running = active.getAsBoolean();
+            JsonElement value = result.get("belief_digest");
+            if (value != null && !value.isJsonObject()) {
+                throw new BackendException(BackendError.IO_ERROR, "invalid belief_digest");
+            }
+            digest = value == null ? null : BeliefDigest.fromJson(value.getAsJsonObject());
         }
-        if (probabilities.isEmpty()) {
-            return null;
-        }
-        return new BeliefDigest(probabilities);
     }
 }

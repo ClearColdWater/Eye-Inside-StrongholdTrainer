@@ -28,15 +28,21 @@ Base commit: `53902d8835531fdfc214dd212997c063e4ddd007`
 
 The launcher defaults to `C:\Program Files\Microsoft\jdk-17.0.7.7-hotspot`; override with `-JavaHome`.
 
-## Install the dev Eye Inside bridge
+## Install the Eye Inside Next development bridge
 
-Loom uses `StrongholdTrainer/run` as the game directory:
+From the Eye Inside Next parent directory, build the backend for Loom's game directory.
 
 ```powershell
-python tools/install_dev.py --minecraft-dir StrongholdTrainer/run --msys2-bin D:\msys64\ucrt64\bin
+python tools/build.py --all --minecraft-dir StrongholdTrainer/run
 ```
 
-## Fork changes
+This checkout uses protocol 2. The mod starts the local bridge, sends the current observation history and polls for estimates. The Eye Belief settings page discovers filter cores and their fields from the bridge. Use Reload after adding or rebuilding a core. A new JAR is only needed for mod changes.
+
+The parent project documents the current interface in `docs/cores.md` and `docs/runtime.md`. Run `python tools/test_java.py` from that project to exercise the Java session, configuration migration and native sampling together.
+
+## Earlier fork changes
+
+The R1 to R3 entries describe earlier versions. Their installer, sampler fields and protocol have been superseded.
 
 - Modernized Gradle/Loom/Shadow and switched to Fabric Loader 0.20.1.
 - Added the Gradle 8.14 wrapper.
