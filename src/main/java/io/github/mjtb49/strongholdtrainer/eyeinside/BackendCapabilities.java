@@ -6,22 +6,40 @@ import com.google.gson.JsonObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class BackendCapabilities {
     public static final class FilterCore {
         public final String id, name, version;
         public final List<ParticleSettings.Field> fields;
+        public final String unavailableReason;
+
+        private FilterCore(String id, String reason) {
+            this.id = id;
+            name = id;
+            version = "";
+            fields = Collections.emptyList();
+            unavailableReason = reason;
+        }
 
         private FilterCore(JsonObject spec) throws BackendException {
             id = requiredString(spec, "id");
             name = requiredString(spec, "name");
             version = requiredString(spec, "version");
+            unavailableReason = null;
             List<ParticleSettings.Field> parsed = new ArrayList<>();
             for (JsonElement field : spec.getAsJsonArray("fields")) {
                 parsed.add(new ParticleSettings.Field(field.getAsJsonObject()));
             }
             fields = Collections.unmodifiableList(parsed);
+        }
+
+        public String versionedName() {
+            if (unavailableReason != null) return id + " (unavailable)";
+            String suffix = " " + version;
+            return name.endsWith(suffix) ? name : name + suffix;
         }
     }
 
@@ -80,6 +98,7 @@ public final class BackendCapabilities {
     public final int environmentCount;
     public final List<Environment> environments;
     public final List<FilterCore> cores;
+    public final Map<String, String> coreErrors;
     public final FilterCore defaultCore;
     public final int threads;
 
@@ -93,10 +112,17 @@ public final class BackendCapabilities {
                 parsed.add(new FilterCore(core.getAsJsonObject()));
             }
             cores = Collections.unmodifiableList(parsed);
-            defaultCore = findCore(requiredString(result, "default_core"));
+            Map<String, String> errors = new LinkedHashMap<>();
+            if (result.has("core_errors")) {
+                for (Map.Entry<String, JsonElement> entry : result.getAsJsonObject("core_errors").entrySet()) {
+                    errors.put(entry.getKey(), entry.getValue().getAsString());
+                }
+            }
+            coreErrors = Collections.unmodifiableMap(errors);
+            defaultCore = selection(requiredString(result, "default_core"));
             threads = result.get("threads").getAsInt();
-            if (defaultCore == null || threads <= 0) {
-                throw new IllegalArgumentException("Invalid default core or thread count");
+            if (threads <= 0) {
+                throw new IllegalArgumentException("Invalid thread count");
             }
         } catch (RuntimeException e) {
             throw new BackendException(BackendError.CAPABILITIES_INVALID,
@@ -109,6 +135,13 @@ public final class BackendCapabilities {
             if (core.id.equals(id)) return core;
         }
         return null;
+    }
+
+    // Keep unavailable selections separate from the list of usable cores. A
+    // conflicting add-on may have an error even when its bundled namesake works.
+    public FilterCore selection(String id) {
+        FilterCore core = findCore(id);
+        return core != null ? core : new FilterCore(id, coreErrors.getOrDefault(id, "Core is missing."));
     }
 
     public Environment findEnvironment(String environmentId) {

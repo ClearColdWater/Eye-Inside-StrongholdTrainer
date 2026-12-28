@@ -34,17 +34,19 @@ public class PlayerPathData {
     @Expose
     private final int ticksInStronghold;
     @Expose
-    private final double difficulty;
+    // Absent on platforms without the Native models. Avoid recording fake
+    // zero-mistake results while keeping timing and route metrics available.
+    private final Double difficulty;
     @Expose
     private final int wastedTime;
     @Expose
     private final int bestMoveCount;
     @Expose
-    private final int inaccuracyCount;
+    private final Integer inaccuracyCount;
     @Expose
-    private final int mistakeCount;
+    private final Integer mistakeCount;
     @Expose
-    private final int blunderCount;
+    private final Integer blunderCount;
     @Expose
     private final int wormholeCount;
     @Expose
@@ -55,7 +57,7 @@ public class PlayerPathData {
 
     public PlayerPathData(ArrayList<Pair<StrongholdGenerator.Piece, Integer>> rooms,
                           int ticksInStronghold,
-                          double difficulty,
+                          Double difficulty,
                           int wastedTime,
                           int bestMoveCount,
                           int inaccuracyCount,
@@ -69,12 +71,12 @@ public class PlayerPathData {
         this.difficulty = difficulty;
         this.wastedTime = wastedTime;
         this.bestMoveCount = bestMoveCount;
-        this.inaccuracyCount = inaccuracyCount;
-        this.mistakeCount = mistakeCount;
+        this.inaccuracyCount = difficulty == null ? null : inaccuracyCount;
+        this.mistakeCount = difficulty == null ? null : mistakeCount;
         this.wormholeCount = wormholeCount;
         this.roomsReviewed = roomsReviewed;
         this.ticksLostAgainstFeinberg = tickLossAgainstFeinberg;
-        this.blunderCount = blunderCount;
+        this.blunderCount = difficulty == null ? null : blunderCount;
 
         roomsToWriteToFile = new HashMap<>();
         for (Pair<StrongholdGenerator.Piece, Integer> pair : rooms) {
@@ -93,8 +95,10 @@ public class PlayerPathData {
 
             playerEntity.increaseStat(StrongholdTrainerStats.NUM_REVIEWED_ROOMS, roomsReviewed);
             playerEntity.increaseStat(StrongholdTrainerStats.NUM_BEST_ROOMS, bestMoveCount);
-            playerEntity.increaseStat(StrongholdTrainerStats.NUM_INACCURACIES, inaccuracyCount);
-            playerEntity.increaseStat(StrongholdTrainerStats.NUM_MISTAKES, mistakeCount);
+            if (difficulty != null) {
+                playerEntity.increaseStat(StrongholdTrainerStats.NUM_INACCURACIES, inaccuracyCount);
+                playerEntity.increaseStat(StrongholdTrainerStats.NUM_MISTAKES, mistakeCount);
+            }
 
             playerEntity.resetStat(Stats.CUSTOM.getOrCreateStat(StrongholdTrainerStats.MEDIAN_TIME));
             playerEntity.increaseStat(StrongholdTrainerStats.MEDIAN_TIME, computeMedianTimeTaken());
@@ -107,12 +111,16 @@ public class PlayerPathData {
         playerEntity.sendMessage(new LiteralText("Time Loss/Gain Against Feinberg " + (this.ticksLostAgainstFeinberg > 0 ? "+" : "") + this.ticksLostAgainstFeinberg / 20.0 + "s").formatted(this.ticksLostAgainstFeinberg > 0 ? Formatting.RED : Formatting.GREEN).styled(
                 style -> style.setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new LiteralText("This is calculated by taking the sum of the time you spent in each room minus Feinberg's average time in that room.")))
         ), false);
-        playerEntity.sendMessage(new LiteralText("Estimated Difficulty " + DF.format(1 / difficulty)).formatted(Formatting.DARK_GREEN), false);
+        if (difficulty != null) {
+            playerEntity.sendMessage(new LiteralText("Estimated Difficulty " + DF.format(1 / difficulty)).formatted(Formatting.DARK_GREEN), false);
+        }
         playerEntity.sendMessage(new LiteralText("\u2116 Choices Reviewed " + roomsReviewed + "").formatted(Formatting.DARK_GREEN), false);
         playerEntity.sendMessage(new LiteralText("! Best Moves " + bestMoveCount).formatted(Formatting.GOLD), false);
-        playerEntity.sendMessage(new LiteralText("? Inaccuracies " + inaccuracyCount).formatted(Formatting.YELLOW), false);
-        playerEntity.sendMessage(new LiteralText("\u2048 Mistakes " + mistakeCount).formatted(Formatting.RED), false);
-        playerEntity.sendMessage(new LiteralText("\u2047 Blunders " + blunderCount).formatted(Formatting.DARK_RED), false);
+        if (difficulty != null) {
+            playerEntity.sendMessage(new LiteralText("? Inaccuracies " + inaccuracyCount).formatted(Formatting.YELLOW), false);
+            playerEntity.sendMessage(new LiteralText("\u2048 Mistakes " + mistakeCount).formatted(Formatting.RED), false);
+            playerEntity.sendMessage(new LiteralText("\u2047 Blunders " + blunderCount).formatted(Formatting.DARK_RED), false);
+        }
         playerEntity.sendMessage(new LiteralText("\u2194 Wormholes " + wormholeCount).formatted(Formatting.DARK_PURPLE), false);
     }
 

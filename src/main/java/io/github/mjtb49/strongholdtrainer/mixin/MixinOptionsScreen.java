@@ -16,6 +16,10 @@ public class MixinOptionsScreen {
 
     @Inject(at = @At("TAIL"), method = "init()V")
     public void init(CallbackInfo ci) {
-        ((ScreenInvoker) this).invokeAddButton(new ButtonWidget(((Screen) (Object) this).width / 2 - 100, ((Screen) (Object) this).height / 6 + 140, 200, 20, new LiteralText("StrongholdTrainer Options..."), button -> MinecraftClient.getInstance().openScreen(new STOptionsScreen(new LiteralText("StrongholdTrainer Settings"), ((Screen) (Object) this)))));
+        Screen parent = (Screen) (Object) this;
+        ((ScreenInvoker) this).invokeAddButton(new ButtonWidget(parent.width / 2 - 100,
+                parent.height / 6 + 140, 200, 20, new LiteralText("Eye Inside Next..."),
+                button -> MinecraftClient.getInstance().openScreen(
+                        new STOptionsScreen(new LiteralText("Eye Inside Next"), parent))));
     }
 }

@@ -12,7 +12,7 @@ Base commit: `53902d8835531fdfc214dd212997c063e4ddd007`
 - Yarn `1.16.1+build.21`
 - Minecraft 1.16.1
 - Shadow 8.1.1
-- Java release 8
+- Java release 17
 
 ## Build
 
@@ -37,6 +37,8 @@ python tools/build.py --all --minecraft-dir StrongholdTrainer/run
 ```
 
 This checkout uses protocol 2. The mod starts the local bridge, sends the current observation history and polls for estimates. The Eye Belief settings page discovers filter cores and their fields from the bridge. Use Reload after adding or rebuilding a core. A new JAR is only needed for mod changes.
+
+A release build uses the target-specific Gradle property `-PtargetPlatform=windows-x64`, `linux-x64`, `macos-arm64` or `macos-x64`. The parent packaging step embeds the offline installer payload in the remapped JAR. Apple Silicon skips the Native pipeline, its model assets and TensorFlow-dependent statistics.
 
 The parent project documents the current interface in `docs/cores.md` and `docs/runtime.md`. Run `python tools/test_java.py` from that project to exercise the Java session, configuration migration and native sampling together.
 

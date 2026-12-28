@@ -26,8 +26,8 @@ public abstract class MixinClientPlayNetworkHandler {
 
     @Inject(method = "onGameJoin", at = @At(value = "TAIL"))
     public void onGameJoin(GameJoinS2CPacket packet, CallbackInfo ci) {
-        assert MinecraftClient.getInstance().player != null;
-        client.player.sendMessage(new LiteralText("Loaded Stronghold Trainer (use /newStronghold to go to a new stronghold, /stinfo help for more help). For licenses and attribution, do /stinfo licenses").formatted(Formatting.AQUA), false);
+        if (client.player == null || client.getServer() == null) return;
+        client.player.sendMessage(new LiteralText("Loaded Eye Inside Next. Use /newStronghold to start a run, /stinfo help for help, or /stinfo licenses for licenses and attribution.").formatted(Formatting.AQUA), false);
         client.getServer().getCommandManager().execute(client.getServer().getCommandSource(), "/stinfo licenses");
         Optional<? extends StructureStart<?>> start = client.getServer().getWorld(World.OVERWORLD).getStructureAccessor().getStructuresWithChildren(ChunkSectionPos.from(0, 0, 0), StructureFeature.STRONGHOLD).findFirst();
         start.ifPresent(structureStart -> {

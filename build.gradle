@@ -4,11 +4,21 @@ plugins {
     id "com.github.johnrengelman.shadow" version "8.1.1"
 }
 
-// This is a draft of a build.gradle that will bundle TensorFlow and its native backend* with the mod JAR, allowing it to load.
-// It edits remapJar to remap a shadow jar (w/ dependencies).
+sourceCompatibility = JavaVersion.VERSION_17
+targetCompatibility = JavaVersion.VERSION_17
 
-sourceCompatibility = JavaVersion.VERSION_1_8
-targetCompatibility = JavaVersion.VERSION_1_8
+// Development JARs work across machines. Release JARs embed only their
+// target's TensorFlow and JavaCPP binaries. Apple Silicon uses Eye Belief.
+def classifiers = [
+        'windows-x64': 'windows-x86_64',
+        'linux-x64': 'linux-x86_64',
+        'macos-x64': 'macosx-x86_64',
+        'macos-arm64': null
+]
+def targetPlatform = providers.gradleProperty('targetPlatform').orNull
+if (targetPlatform != null && !classifiers.containsKey(targetPlatform)) {
+    throw new GradleException("Unknown targetPlatform: ${targetPlatform}")
+}
 
 base.archivesName = project.archives_base_name
 version = project.mod_version
@@ -35,13 +45,16 @@ dependencies {
     mappings "net.fabricmc:yarn:1.16.1+build.21:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
-    implementation group: 'org.tensorflow', name: 'tensorflow-core-api', version: '0.3.1'
-    implementation group: 'org.tensorflow', name: 'tensorflow-core-platform', version: '0.3.1'
-    shadow group: 'org.tensorflow', name: 'tensorflow-core-api', version: '0.3.1'
-    shadow group: 'org.tensorflow', name: 'tensorflow-core-platform', version: '0.3.1'
-
-    //Fabric api
-    //modImplementation "net.fabricmc.fabric-api:fabric-api:0.18.0+build.387-1.16.1"
+    def api = 'org.tensorflow:tensorflow-core-api:0.3.1'
+    implementation api
+    shadow api
+    def platforms = targetPlatform == null ? classifiers.values() : [classifiers[targetPlatform]]
+    platforms.findAll().each { classifier ->
+        for (library in [api, 'org.bytedeco:javacpp:1.5.4']) {
+            runtimeOnly "${library}:${classifier}"
+            shadow "${library}:${classifier}"
+        }
+    }
 }
 
 processResources {
@@ -57,7 +70,7 @@ processResources {
 // see http://yodaconditions.net/blog/fix-for-java-file-encoding-problems-with-gradle.html
 tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
-    options.release = 8
+    options.release = 17
 }
 
 java {
@@ -67,7 +80,11 @@ java {
 shadowJar {
     archiveClassifier = "shadow"
     configurations = [project.configurations.shadow]
-    minimize()
+    if (targetPlatform == 'macos-arm64') {
+        exclude 'models/**'
+    }
+    // JavaCPP and TensorFlow also load classes from JNI by name. Shadow's
+    // bytecode minimizer cannot discover these references.
 }
 
 remapJar {

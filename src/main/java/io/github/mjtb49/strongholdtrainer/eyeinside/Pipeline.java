@@ -1,5 +1,6 @@
 package io.github.mjtb49.strongholdtrainer.eyeinside;
 
+import io.github.mjtb49.strongholdtrainer.StrongholdTrainer;
 import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
 
 public enum Pipeline {
@@ -15,7 +16,7 @@ public enum Pipeline {
     }
 
     public Pipeline next() {
-        return this == NATIVE ? EYE_INSIDE : NATIVE;
+        return this == NATIVE || StrongholdTrainer.ML_DISABLED ? EYE_INSIDE : NATIVE;
     }
 
     public static Pipeline current() {
@@ -23,11 +24,6 @@ public enum Pipeline {
     }
 
     public static Pipeline fromId(String id) {
-        for (Pipeline pipeline : values()) {
-            if (pipeline.id.equals(id)) {
-                return pipeline;
-            }
-        }
-        return NATIVE;
+        return NATIVE.id.equals(id) && !StrongholdTrainer.ML_DISABLED ? NATIVE : EYE_INSIDE;
     }
 }

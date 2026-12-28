@@ -121,26 +121,32 @@ final class ParticleSettingsScreen extends Screen {
     private void model() {
         Row core = row();
         String name = draft.core.name;
+        boolean missing = draft.core.unavailableReason != null;
+        List<FilterCore> cores = draft.capabilities.cores;
         ButtonWidget selector = button(core, left, 244, new LiteralText("Particle Filter Core: ")
-                .append(new LiteralText(trim(name, 134)).formatted(Formatting.GRAY)), () -> {
+                .append(new LiteralText(trim(name, 134)).formatted(missing ? Formatting.RED : Formatting.GRAY)), () -> {
                     if (!done.active) return;
-                    List<FilterCore> cores = draft.capabilities.cores;
                     draft.core = cores.get((cores.indexOf(draft.core) + 1) % cores.size());
                     rebuild();
                 });
-        selector.active = draft.capabilities.cores.size() > 1;
-        core.tooltip = () -> name + " " + draft.core.version
+        selector.active = cores.size() > (missing ? 0 : 1);
+        core.tooltip = () -> draft.core.versionedName()
+                + (missing ? "\n" + draft.core.unavailableReason : "")
                 + "\nSwitching cores keeps the budget and repetition settings."
                 + "\nDefault: " + draft.capabilities.defaultCore.name;
         button(core, left + 248, 62, new LiteralText(reloading ? "..." : "Reload"),
                 this::reload);
         Row settings = row();
         boolean configurable = !draft.core.fields.isEmpty();
-        button(settings, left, 310, new LiteralText(trim(name, 222) + " Settings..."),
+        button(settings, left, 310, new LiteralText(missing ? "Core unavailable" : trim(name, 222) + " Settings..."),
                 () -> open(Page.CORE)).active = configurable;
-        settings.tooltip = () -> configurable
+        settings.tooltip = () -> missing ? draft.core.unavailableReason : configurable
                 ? "Edit the settings saved for " + name + "."
                 : name + " has no configurable settings.";
+        draft.capabilities.coreErrors.forEach((id, error) -> {
+            heading("Core warning: " + id, true);
+            rows.get(rows.size() - 1).tooltip = () -> id + "\n" + error;
+        });
         field(BUDGET);
         Row repetition = row();
         button(repetition, left, 310, new LiteralText("Repetition Mode: ")
@@ -381,7 +387,9 @@ final class ParticleSettingsScreen extends Screen {
             update();
         }, error -> {
             if (request == requestId && page == Page.CORE) {
-                message = "Auto preview unavailable. The core will choose at run time.";
+                message = "not_available".equals(error.wireCode)
+                        ? "Core failed to load. Return to Model Settings."
+                        : "Auto preview unavailable. The core will choose at run time.";
             }
         });
     }
@@ -472,6 +480,17 @@ final class ParticleSettingsScreen extends Screen {
 
     @Override
     public void tick() {
+        if (page == Page.MODEL) {
+            BackendCapabilities latest = EyeInsideRuntime.get().getCapabilities();
+            if (reloading && latest == null) {
+                reloading = false;
+                message = "Backend unavailable. Return to Options to retry.";
+                rebuild();
+            } else if (!reloading && latest != null && latest != draft.capabilities) {
+                draft = new ParticleSettings(latest, draft.snapshot());
+                rebuild();
+            }
+        }
         if (page == Page.CORE && previewDelay > 0 && --previewDelay == 0) requestPreview();
         for (Row row : rows) {
             if (row.input != null && row.input.visible) row.input.tick();
@@ -490,6 +509,11 @@ final class ParticleSettingsScreen extends Screen {
         drawCenteredText(matrices, textRenderer, heading, width / 2, 12, 0xFFFFFF);
         String hint = null;
         String issue = message;
+        if (page == Page.MODEL && issue.isEmpty() && draft.core.unavailableReason != null) {
+            issue = draft.capabilities.cores.isEmpty()
+                    ? "No cores available. Repair the installation or reload."
+                    : "Core unavailable. Select another core or reload.";
+        }
         for (Row row : rows) {
             if (row.invalid && enabled(row.field)) issue = "Check " + row.field.label + ".";
             if (!row.visible) continue;

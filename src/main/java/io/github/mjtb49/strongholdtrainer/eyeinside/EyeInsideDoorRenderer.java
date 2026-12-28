@@ -217,6 +217,7 @@ public final class EyeInsideDoorRenderer {
     private static List<String> hud(BeliefDigest digest) {
         if (digest == null) return Collections.emptyList();
         List<String> lines = new ArrayList<>();
+        if (digest.error != null) lines.add(digest.error);
         if (digest.repeated) {
             String progress = digest.runs + (digest.runs == 1 ? " run" : " runs");
             if (digest.paused) progress += "  ·  Paused";
@@ -233,7 +234,6 @@ public final class EyeInsideDoorRenderer {
                 lines.add("Seed " + digest.seed + "  ·  Population " + digest.population);
                 if (!digest.repeated) lines.add("Unique ancestors " + digest.uniqueAncestors);
             }
-            if (digest.error != null) lines.add(digest.error);
         }
         return lines;
     }

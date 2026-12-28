@@ -1,6 +1,7 @@
 package io.github.mjtb49.strongholdtrainer.eyeinside;
 
 public enum BackendError {
+    INSTALL_FAILED,
     CONFIG_MISSING,
     CONFIG_INVALID,
     PYTHON_MISSING,

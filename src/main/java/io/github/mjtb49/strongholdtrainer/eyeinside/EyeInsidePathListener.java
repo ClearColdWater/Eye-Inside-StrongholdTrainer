@@ -403,7 +403,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         MinecraftClient client = MinecraftClient.getInstance();
         client.execute(() -> {
             if (client.player != null) {
-                client.player.sendMessage(new LiteralText("[Eye Inside] ")
+                client.player.sendMessage(new LiteralText("[Eye Inside Next] ")
                         .formatted(Formatting.GOLD)
                         .append(new LiteralText(message).formatted(Formatting.RED)), false);
             }

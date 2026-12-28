@@ -49,10 +49,14 @@ public final class EyeInsideBackend {
 
             ProcessBuilder builder = new ProcessBuilder(
                     config.pythonExecutable.toString(),
+                    "-E", "-s", "-B",
                     "-u",
                     config.backendEntry.toString(),
                     "--port",
                     Integer.toString(listener.getLocalPort()));
+            // A spawned worker must not inherit the launcher's Python installation.
+            builder.environment().remove("PYTHONHOME");
+            builder.environment().remove("PYTHONPATH");
             builder.directory(config.root.toFile());
             builder.redirectOutput(outLogFile.toFile());
             builder.redirectError(logFile.toFile());
@@ -185,7 +189,7 @@ public final class EyeInsideBackend {
                 if (!process.waitFor(2, TimeUnit.SECONDS)) {
                     process.destroy();
                     if (!process.waitFor(1, TimeUnit.SECONDS)) {
-                        process.destroyForcibly();
+                        process.destroyForcibly().waitFor(1, TimeUnit.SECONDS);
                     }
                 }
             } catch (InterruptedException e) {

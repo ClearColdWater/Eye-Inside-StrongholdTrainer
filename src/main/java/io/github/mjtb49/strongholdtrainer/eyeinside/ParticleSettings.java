@@ -126,8 +126,8 @@ public final class ParticleSettings {
         state = new JsonParser().parse(stored.toString()).getAsJsonObject();
         common = child(state, "common");
         cores = child(state, "cores");
-        core = capabilities.findCore(string(state, "core", ""));
-        if (core == null) core = capabilities.defaultCore;
+        String selected = string(state, "core", "");
+        core = selected.isEmpty() ? capabilities.defaultCore : capabilities.selection(selected);
         mode = string(state, "repetition_mode", "single");
         if (!MODES.contains(mode)) mode = "single";
     }

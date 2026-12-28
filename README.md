@@ -1,18 +1,17 @@
-# StrongholdTrainer
-![GitHub license](https://img.shields.io/github/license/mjtb49/StrongholdTrainer.svg) 
-![GitHub issues](https://img.shields.io/github/issues/mjtb49/StrongholdTrainer.svg)
-![GitHub release](https://img.shields.io/github/release/mjtb49/StrongholdTrainer.svg?include_prereleases)
+# Eye Inside Next · StrongholdTrainer
 
-A mod for Fabric on Minecraft 1.16.1 to help speedrunners practice navigating strongholds. The mod can record statistics and time stronghold runs, as well as give feed back on nav. It also includes machine learning models trained to optimally navigate strongholds (use `/stinfo model` for more info).
+This fork of [StrongholdTrainer](https://github.com/mjtb49/StrongholdTrainer) contains the Fabric 1.16.1 client for [Eye Inside Next](https://github.com/ClearColdWater/Eye-Inside-Next). It tracks routes and practice times and displays Eye Belief door probabilities.
 
-## Installing
-__In order to use the machine learning capabilities of this mod, you'll need to be using an x86 64-bit architecture.__
-### Releases
-Releases can be found in the releases section on this GitHub repository. All you need to do is drag the mod jar into your `mods` folder and you should be good to go! You should be using fabric on 1.16.1.
-### Building from sources
-If you want to help with development or just want access to bleeding edge features, you can clone the repository and run the `build` task in gradle.
+## Installation
+
+Use one [platform JAR from the parent project](https://github.com/ClearColdWater/Eye-Inside-Next/releases) with Java 17 or later. Remove other JARs using the same Fabric ID, `stronghold-trainer`. The game can load a world while the offline installer prepares the backend. Apple Silicon runs Eye Inside without the optional TensorFlow Native pipeline.
+
+## Development
+
+See [the fork notes](FORK.md) for the Gradle build and local bridge. The parent project builds the C++ cores and adds the portable Python runtime to the remapped JAR.
+
 ## Contributing
-Contributors to the project are welcome! 
+Contributors to the project are welcome!
 ### Feedback
 You can give feedback/feature suggestions by opening an issue, or suggesting in the discord.
 ### Issues

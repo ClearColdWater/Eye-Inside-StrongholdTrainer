@@ -71,6 +71,11 @@ public final class EyeInsideSession {
                 new JsonObject(), ANALYSIS_TIMEOUT_MS));
     }
 
+    public BackendCapabilities capabilities() throws BackendException {
+        return BackendCapabilities.parse(backend.request("capabilities",
+                new JsonObject(), ANALYSIS_TIMEOUT_MS));
+    }
+
     public static final class Update {
         public final boolean running;
         public final BeliefDigest digest;

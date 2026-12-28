@@ -20,8 +20,8 @@ public class OptionTracker {
         CUSTOM_INVENTORY("customInventory", false, "Custom Inventory", "Clears and loads a custom inventory (set with /inventory save) before each run."),
         FILL_PORTAL("fillPortal", false, "Fill Portal", "Fills the end portal. Turn off for pie-ray.\nTip: the end portal will take you to a new stronghold."),
         PRE19_MODE("oldMode", false, "Pre-1.9 Mode", "When enabled, a run won't end until you've entered a chest corridor and a library."),
-        PIPELINE("pipeline", new JsonPrimitive("native"), "ML Pipeline", "The ML pipeline used for hints and analysis."),
-        MODEL("model", new JsonPrimitive(StrongholdMachineLearning.MODEL_REGISTRY.getDefaultModelIdentifier()), "Loaded Model", "The machine learning model used in hints and analysis."),
+        PIPELINE("pipeline", new JsonPrimitive("eye_inside"), "ML Pipeline", "The ML pipeline used for hints and analysis."),
+        MODEL("model", new JsonPrimitive(StrongholdMachineLearning.DEFAULT_MODEL), "Loaded Model", "The machine learning model used in hints and analysis."),
         EYE_INSIDE_ENVIRONMENT("eye_inside_environment", new JsonPrimitive("short_sighted"), "Environment", "The Eye Inside environment."),
         EYE_BELIEF_MODEL("eye_belief_model", new JsonPrimitive("eye_belief"), "Eye Belief", "The Eye Belief sampler used by Eye Inside."),
         EYE_PAUSED("eyeSamplingPaused", false, "Pause Sampling", "Finish the current run and pause further repetitions. Each new observation still gets one run."),
@@ -76,8 +76,8 @@ public class OptionTracker {
             return;
         }
         initialized = true;
-        try {
-            BufferedReader br = new BufferedReader(new FileReader(String.valueOf(OPTIONS_PATH)));
+        if (!OPTIONS_PATH.toFile().isFile()) return;
+        try (BufferedReader br = new BufferedReader(new FileReader(OPTIONS_PATH.toFile()))) {
             JsonObject obj = parser.parse(br).getAsJsonObject();
             for(Map.Entry<String, JsonElement> entry : obj.entrySet()){
                 Option option = Option.getOption(entry.getKey());
@@ -86,13 +86,12 @@ public class OptionTracker {
                 }
                 OPTIONS.put(option, entry.getValue());
             }
-            br.close();
-        } catch (IOException e) {
+        } catch (IOException | JsonParseException | IllegalStateException e) {
             e.printStackTrace();
         }
     }
 
-    public static void writeOptions() {
+    public static synchronized void writeOptions() {
         JsonObject obj = new JsonObject();
         for(Map.Entry<Option, JsonElement> option : OPTIONS.entrySet()){
             if(!option.getKey().defaultValue.equals(option.getValue())){
@@ -108,7 +107,7 @@ public class OptionTracker {
         }
     }
 
-    public static void setOption(Option optionID, JsonElement value){
+    public static synchronized void setOption(Option optionID, JsonElement value){
         if(optionID.defaultValue.equals(value)){
             OPTIONS.remove(optionID);
         }
@@ -117,7 +116,7 @@ public class OptionTracker {
         }
     }
 
-    public static JsonElement getOption(Option optionID){
+    public static synchronized JsonElement getOption(Option optionID){
         if(OPTIONS.containsKey(optionID)){
             return OPTIONS.get(optionID);
         }

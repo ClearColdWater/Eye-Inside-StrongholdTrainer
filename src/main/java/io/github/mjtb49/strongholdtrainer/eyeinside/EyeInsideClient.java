@@ -12,7 +12,7 @@ public class EyeInsideClient implements ClientModInitializer {
     public void onInitializeClient() {
         OptionTracker.init();
         EyeInsideRuntime.get().initialize();
-        LOGGER.info("Eye Inside R2a active; root={}",
+        LOGGER.info("Eye Inside Next runtime directory {}",
                 EyeInsideRuntime.get().getRoot());
     }
 }

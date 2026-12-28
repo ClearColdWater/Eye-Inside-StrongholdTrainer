@@ -29,6 +29,14 @@ public final class BackendStatus {
         return new BackendStatus(BackendState.NOT_STARTED, null, "", null, 0, 0, 0L, "");
     }
 
+    public static BackendStatus installing(String detail, Path logFile) {
+        return new BackendStatus(BackendState.INSTALLING, null, detail, logFile, 0, 0, 0L, "");
+    }
+
+    public static BackendStatus installed(Path logFile) {
+        return new BackendStatus(BackendState.INSTALLED, null, "", logFile, 0, 0, 0L, "");
+    }
+
     public static BackendStatus starting() {
         return new BackendStatus(BackendState.STARTING, null, "", null, 0, 0, 0L, "");
     }

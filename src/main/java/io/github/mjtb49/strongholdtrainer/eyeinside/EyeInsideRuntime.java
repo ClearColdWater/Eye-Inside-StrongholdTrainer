@@ -11,6 +11,7 @@ import net.minecraft.util.Formatting;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -30,7 +31,9 @@ public final class EyeInsideRuntime {
     private static final long POLL_MS = 100L;
     private static final Logger LOGGER = LogManager.getLogger();
 
-    private final Path root = FabricLoader.getInstance().getGameDir().resolve(".eye_inside");
+    private final Path gameDir = FabricLoader.getInstance().getGameDir().toAbsolutePath().normalize();
+    private final Path root = gameDir.resolve(".eye_inside_next");
+    private final Path installLog = root.resolve("logs/install.log");
     private final String modVersion = FabricLoader.getInstance()
             .getModContainer("stronghold-trainer")
             .map(container -> container.getMetadata().getVersion().getFriendlyString())
@@ -58,7 +61,6 @@ public final class EyeInsideRuntime {
     private volatile int retryAttempt;
     private volatile long retryAtMillis;
     private volatile ScheduledFuture<?> retryFuture;
-    private volatile boolean recovering;
     private volatile boolean hadCrash;
 
     private EyeInsideRuntime() {
@@ -83,15 +85,14 @@ public final class EyeInsideRuntime {
         initialized = true;
         Runtime.getRuntime().addShutdownHook(
                 new Thread(this::shutdownBlocking, "eye-inside-shutdown"));
-        if (Pipeline.current() == Pipeline.EYE_INSIDE) {
-            ensureStarted(false);
-        }
+        // Verify the bundled files on every client startup, including Native.
+        startAttempt(false, false);
     }
 
     public void onPipelineChanged(Pipeline pipeline) {
         if (pipeline == Pipeline.EYE_INSIDE) {
-            ensureStarted(true);
             if (session != null) notifyReady();
+            else restart(false);
         } else {
             cancelRetry();
             EyeInsidePathListener listener = pathListener;
@@ -101,28 +102,14 @@ public final class EyeInsideRuntime {
         refreshRooms();
     }
 
-    public void ensureStarted(boolean fromActivation) {
-        synchronized (this) {
-            if (shuttingDown) {
-                return;
-            }
-            BackendStatus current = status.get();
-            if (current.state == BackendState.READY || current.state == BackendState.STARTING
-                    || starting.get()) {
-                return;
-            }
-            if (current.state == BackendState.FAILED && current.retryAtMillis > 0) {
-                if (!fromActivation) {
-                    return;
-                }
-                cancelRetry();
-            }
-            startAttempt(false);
-        }
+    public synchronized void restart(boolean repair) {
+        if (starting.get() || shuttingDown) return;
+        cancelRetry();
+        startAttempt(false, repair);
     }
 
-    private void startAttempt(boolean recovering) {
-        if (shuttingDown) {
+    private synchronized void startAttempt(boolean recovering, boolean repair) {
+        if (shuttingDown || (recovering && retryAtMillis == 0)) {
             return;
         }
         if (!starting.compareAndSet(false, true)) {
@@ -131,20 +118,33 @@ public final class EyeInsideRuntime {
         if (!recovering) {
             retryAttempt = 0;
         }
-        this.recovering = recovering;
         retryAtMillis = 0;
-        status.set(BackendStatus.starting());
-        LOGGER.info("Eye Inside backend starting");
+        status.set(recovering ? BackendStatus.starting() : BackendStatus.installing(
+                repair ? "Repairing installation..." : "Checking installation...", installLog));
         long attemptGeneration = generation.incrementAndGet();
-        scheduler.execute(() -> runStart(recovering, attemptGeneration));
+        scheduler.execute(() -> runStart(recovering, repair, attemptGeneration));
     }
 
-    private void runStart(boolean recovering, long attemptGeneration) {
+    private void runStart(boolean recovering, boolean repair, long attemptGeneration) {
         EyeInsideBackend attempt = null;
         try {
             closeBackend();
+            if (!recovering) {
+                RuntimeInstaller.install(gameDir, repair,
+                        message -> status.set(BackendStatus.installing(message, installLog)));
+            }
+            if (shuttingDown) return;
             EyeInsideConfig config = EyeInsideConfig.load(root);
-            attempt = new EyeInsideBackend(config, modVersion, this::onBackendClosed);
+            synchronized (this) {
+                // Installation can finish while the player changes pipelines.
+                if (Pipeline.current() == Pipeline.NATIVE) {
+                    status.set(BackendStatus.installed(installLog));
+                    starting.set(false);
+                    return;
+                }
+            }
+            status.set(BackendStatus.starting());
+            attempt = new EyeInsideBackend(config, modVersion, () -> onBackendClosed(attemptGeneration));
             backend = attempt;
             BackendCapabilities newCapabilities = attempt.start();
             EyeInsideSession newSession = new EyeInsideSession(attempt);
@@ -154,22 +154,23 @@ public final class EyeInsideRuntime {
             session = newSession;
             status.set(BackendStatus.ready(newCapabilities.environmentCount,
                     attempt.getBackendVersion(), attempt.getLogFile()));
-            boolean recovered = this.recovering;
             retryAtMillis = 0;
-            this.recovering = false;
             hadCrash = false;
             starting.set(false);
             LOGGER.info("Eye Inside backend ready: {}", attempt.getBackendVersion());
-            if (recovered && Pipeline.current() == Pipeline.EYE_INSIDE) {
+            if (recovering && Pipeline.current() == Pipeline.EYE_INSIDE) {
                 sendChat("Backend restarted.", Formatting.GREEN);
             }
-            MinecraftClient.getInstance().execute(this::notifyReady);
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (client != null) client.execute(this::notifyReady);
             scheduler.schedule(() -> markStable(attemptGeneration),
                     STABLE_RESET_MS, TimeUnit.MILLISECONDS);
+        } catch (IOException e) {
+            LOGGER.error("Eye Inside Next installation failed", e);
+            terminalFailure(BackendError.INSTALL_FAILED, e.getMessage(), installLog, false);
         } catch (BackendException e) {
-            Path logFile = attempt == null ? null : attempt.getLogFile();
+            Path logFile = attempt == null ? installLog : attempt.getLogFile();
             closeBackend();
-            starting.set(false);
             LOGGER.warn("Eye Inside backend start failed: {} {}", e.error, e.getMessage());
             if (recovering ? isRetryableCrash(e.error)
                     : isRetryableStartupFailure(e.error)) {
@@ -178,11 +179,11 @@ public final class EyeInsideRuntime {
                 terminalFailure(e.error, e.getMessage(), logFile, recovering);
             }
         } catch (Exception e) {
-            Path logFile = attempt == null ? null : attempt.getLogFile();
+            Path logFile = attempt == null ? installLog : attempt.getLogFile();
             closeBackend();
-            starting.set(false);
             LOGGER.error("Eye Inside backend start crashed", e);
-            terminalFailure(BackendError.INTERNAL, e.getMessage(), logFile, recovering);
+            terminalFailure(attempt == null ? BackendError.INSTALL_FAILED : BackendError.INTERNAL,
+                    e.getMessage(), logFile, recovering);
         }
     }
 
@@ -198,15 +199,14 @@ public final class EyeInsideRuntime {
         LOGGER.info("Eye Inside backend stable; retry counter reset");
     }
 
-    private void onBackendClosed() {
+    private void onBackendClosed(long attemptGeneration) {
         scheduler.execute(() -> {
-            if (shuttingDown) {
-                return;
+            synchronized (this) {
+                if (shuttingDown || backend == null || generation.get() != attemptGeneration
+                        || !starting.compareAndSet(false, true)) return;
             }
             Path logFile = status.get().logFile;
             closeBackend();
-            starting.set(false);
-            refreshRooms();
             if (Pipeline.current() == Pipeline.NATIVE) {
                 terminalFailure(BackendError.BACKEND_EXITED,
                         "backend connection closed", logFile, false);
@@ -217,7 +217,7 @@ public final class EyeInsideRuntime {
         });
     }
 
-    private void scheduleRestart(BackendError error, String detail, Path logFile) {
+    private synchronized void scheduleRestart(BackendError error, String detail, Path logFile) {
         if (shuttingDown) {
             return;
         }
@@ -238,7 +238,8 @@ public final class EyeInsideRuntime {
         LOGGER.warn("Eye Inside backend unavailable: {}; retrying in {} ms", error, delay);
         sendChat("Backend unavailable (" + error + "). Restarting in " + (delay / 1000)
                 + "s (attempt " + retryAttempt + "/" + MAX_RESTARTS + ").", Formatting.RED);
-        retryFuture = scheduler.schedule(() -> startAttempt(true), delay, TimeUnit.MILLISECONDS);
+        retryFuture = scheduler.schedule(() -> startAttempt(true, false), delay, TimeUnit.MILLISECONDS);
+        starting.set(false);
     }
 
     private void terminalFailure(BackendError error, String detail, Path logFile, boolean notify) {
@@ -247,6 +248,9 @@ public final class EyeInsideRuntime {
         starting.set(false);
         LOGGER.warn("Eye Inside backend failed: {} {}", error, detail);
         if (!notify || !hadCrash) {
+            if (Pipeline.current() == Pipeline.EYE_INSIDE) {
+                sendChat("Backend unavailable. Open Eye Inside Next in Options to retry or repair.", Formatting.RED);
+            }
             return;
         }
         if (error == BackendError.BACKEND_EXITED) {
@@ -258,7 +262,7 @@ public final class EyeInsideRuntime {
         }
     }
 
-    private void cancelRetry() {
+    private synchronized void cancelRetry() {
         ScheduledFuture<?> future = retryFuture;
         if (future != null) {
             future.cancel(false);
@@ -400,6 +404,9 @@ public final class EyeInsideRuntime {
         if (!isCurrentSample(token)) return;
         EyeInsidePathListener listener = pathListener;
         if (listener != null) listener.onSample(token, update.digest, polling);
+        if (update.digest != null && update.digest.runs == 0 && update.digest.error != null) {
+            refreshCoreAvailability();
+        }
         if (update.running) {
             // Schedule the next poll only after this reply reached Minecraft.
             // At most one is pending even when a frame takes a long time.
@@ -481,7 +488,17 @@ public final class EyeInsideRuntime {
 
     public void preview(JsonObject params, Consumer<JsonObject> success,
                         Consumer<BackendException> failure) {
-        request(current -> current.preview(params), success, failure);
+        request(current -> current.preview(params), success, error -> {
+            if ("not_available".equals(error.wireCode)) refreshCoreAvailability();
+            failure.accept(error);
+        });
+    }
+
+    // A native worker can fail after discovery. Ask for updated diagnostics
+    // without reloading the cores or clearing the worker's failure state.
+    private void refreshCoreAvailability() {
+        request(EyeInsideSession::capabilities, updated -> capabilities = updated,
+                error -> LOGGER.warn("Could not refresh core diagnostics", error));
     }
 
     public synchronized void reloadCores(Consumer<BackendCapabilities> success,
@@ -518,6 +535,8 @@ public final class EyeInsideRuntime {
         capabilities = null;
         sessionGeneration.incrementAndGet();
         if (current != null) {
+            MinecraftClient client = MinecraftClient.getInstance();
+            if (!shuttingDown && client != null) client.execute(this::refreshRooms);
             current.close();
         }
     }
@@ -543,9 +562,10 @@ public final class EyeInsideRuntime {
 
     private static void sendChat(String message, Formatting color) {
         MinecraftClient client = MinecraftClient.getInstance();
+        if (client == null) return;
         client.execute(() -> {
             if (client.player != null) {
-                client.player.sendMessage(new LiteralText("[Eye Inside] ")
+                client.player.sendMessage(new LiteralText("[Eye Inside Next] ")
                         .formatted(Formatting.GOLD)
                         .append(new LiteralText(message).formatted(color)), false);
             }

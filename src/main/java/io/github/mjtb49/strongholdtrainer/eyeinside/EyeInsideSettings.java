@@ -53,6 +53,12 @@ public final class EyeInsideSettings {
         return new ParticleSettings(capabilities, particleConfig());
     }
 
+    public static String selectedCoreId(BackendCapabilities capabilities) {
+        JsonElement value = particleConfig().get("core");
+        return value != null && value.isJsonPrimitive() && !value.getAsString().isEmpty()
+                ? value.getAsString() : capabilities.defaultCore.id;
+    }
+
     public static void saveParticles(ParticleSettings draft) {
         JsonObject root = copyRootConfig();
         root.add(modelScopeKey("eye_belief"), draft.snapshot());

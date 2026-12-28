@@ -1,5 +1,6 @@
 package io.github.mjtb49.strongholdtrainer.path;
 
+import io.github.mjtb49.strongholdtrainer.StrongholdTrainer;
 import io.github.mjtb49.strongholdtrainer.api.StartAccessor;
 import io.github.mjtb49.strongholdtrainer.api.StrongholdTreeAccessor;
 import io.github.mjtb49.strongholdtrainer.commands.NextMistakeCommand;
@@ -134,7 +135,7 @@ public class StatsPathListener extends AbstractPathListener {
         playerEntity = this.strongholdPath.getPlayerEntity();
         if (event == StrongholdPath.PathEvent.PATH_UPDATE) {
             StrongholdPathEntry latest = strongholdPath.getLatest();
-            if (latest != null && latest.getPolicy() == null) {
+            if (!StrongholdTrainer.ML_DISABLED && latest != null && latest.getPolicy() == null) {
                 try {
                     StrongholdMachineLearning.getPredictions(strongholdPath);
                 } catch (Exception e) {
@@ -157,8 +158,10 @@ public class StatsPathListener extends AbstractPathListener {
                         "Failed to compute run statistics; see the log for details.")
                         .formatted(Formatting.RED), false);
             }
-            NextMistakeCommand.submitMistakesAndInaccuracies(getMistakes(), getInaccuracies(), getBlunders());
-            NextMistakeCommand.sendInitialMessage(playerEntity);
+            if (!StrongholdTrainer.ML_DISABLED) {
+                NextMistakeCommand.submitMistakesAndInaccuracies(getMistakes(), getInaccuracies(), getBlunders());
+                NextMistakeCommand.sendInitialMessage(playerEntity);
+            }
             ((StartAccessor) strongholdPath.getStructureStart()).setHasBeenRouted(true);
             playerEntity.sendMessage(Texts.bracketed(new LiteralText("New Stronghold").formatted(Formatting.BOLD, Formatting.DARK_AQUA)).styled(
                     (style) -> style.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/newStronghold")).setHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, new TranslatableText("Go to a new stronghold")))), false);
@@ -202,7 +205,7 @@ public class StatsPathListener extends AbstractPathListener {
             solution.add(current);
             current = (StrongholdGenerator.Piece) treeAccessor.getParents().get(current);
         }
-        List<StrongholdPathEntry> validEntries = history.stream()
+        List<StrongholdPathEntry> validEntries = StrongholdTrainer.ML_DISABLED ? List.of() : history.stream()
                 .filter(entry -> validateEntryForLoss(strongholdPath, strongholdPath.getNextEntry(entry)))
                 .filter(entry -> !solution.contains(strongholdPath.getNextEntry(entry).getCurrentPiece()) && solution.contains(entry.getCurrentPiece()))
                 .collect(Collectors.toList());
@@ -222,7 +225,7 @@ public class StatsPathListener extends AbstractPathListener {
         return new PlayerPathData(
                 rooms,
                 strongholdPath.getTotalTime(),
-                computeDifficulty(solution),
+                StrongholdTrainer.ML_DISABLED ? null : computeDifficulty(solution),
                 history.stream()
                         .filter(pathEntry -> !solution.contains(pathEntry.getCurrentPiece()))
                         .map(StrongholdPathEntry::getTicksSpentInPiece)
@@ -255,7 +258,7 @@ public class StatsPathListener extends AbstractPathListener {
         //Loop starts at 2 because the portal room and the room before it have messed up policy but are always trivial
         for (int i = 2; i < solution.size(); i++) {
             difficulty *= getWeightOfCorrectDoor(solution, (StrongholdGenerator.Piece) solution.get(i),
-                    StrongholdMachineLearning.MODEL_REGISTRY.getModel("basic-classifier-nobacktracking").getPredictions(this.strongholdPath.getStart(), (StrongholdGenerator.Piece) solution.get(i)));
+                    StrongholdMachineLearning.MODEL_REGISTRY.getModel(StrongholdMachineLearning.DEFAULT_MODEL).getPredictions(this.strongholdPath.getStart(), (StrongholdGenerator.Piece) solution.get(i)));
 
         }
         return difficulty;

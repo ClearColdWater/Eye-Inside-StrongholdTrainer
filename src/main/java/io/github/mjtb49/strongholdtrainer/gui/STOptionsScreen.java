@@ -1,6 +1,7 @@
 package io.github.mjtb49.strongholdtrainer.gui;
 
 import com.google.gson.JsonPrimitive;
+import io.github.mjtb49.strongholdtrainer.StrongholdTrainer;
 import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
 import io.github.mjtb49.strongholdtrainer.eyeinside.BackendCapabilities;
 import io.github.mjtb49.strongholdtrainer.eyeinside.BackendState;
@@ -8,6 +9,7 @@ import io.github.mjtb49.strongholdtrainer.eyeinside.BackendStatus;
 import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideRuntime;
 import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideSettings;
 import io.github.mjtb49.strongholdtrainer.eyeinside.Pipeline;
+import io.github.mjtb49.strongholdtrainer.eyeinside.RuntimeInstaller;
 import io.github.mjtb49.strongholdtrainer.ml.StrongholdMachineLearning;
 import io.github.mjtb49.strongholdtrainer.ml.model.StrongholdModel;
 import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
@@ -19,9 +21,13 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.text.LiteralText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
+import net.minecraft.util.Util;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 public class STOptionsScreen extends Screen {
 
@@ -33,6 +39,7 @@ public class STOptionsScreen extends Screen {
             OptionTracker.Option.ALLOW_WORMHOLES
     };
     private final Screen parent;
+    private final boolean bundled = RuntimeInstaller.hasBundle();
     private String selectedModel;
     private ButtonWidget pipelineButton;
     private ButtonWidget nativeModelButton;
@@ -44,6 +51,9 @@ public class STOptionsScreen extends Screen {
     private ButtonWidget hintsSettingsButton;
     private ButtonWidget resetRunButton;
     private ButtonWidget pauseButton;
+    private ButtonWidget retryButton;
+    private ButtonWidget repairButton;
+    private int statusY;
 
     public STOptionsScreen(Text title, Screen parent) {
         super(title);
@@ -53,14 +63,16 @@ public class STOptionsScreen extends Screen {
     private static final HashMap<Boolean, Text> ON_OFF_MAP = new HashMap<>();
     @Override
     protected void init() {
-        int pipelineY = Math.max(28, this.height / 6 - 12);
-        int modelY = pipelineY + 24;
-        int settingsY = modelY + 24;
-        int hintsY = settingsY + 24;
-        int optionsY = hintsY + 24;
+        int step = Math.min(24, Math.max(20, (height - 40) / 9));
+        int pipelineY = Math.max(32, Math.min(this.height / 6 - 4, height - step * 9 - 4));
+        statusY = pipelineY - 13;
+        int installationY = pipelineY + step;
+        int modelY = installationY + step;
+        int settingsY = modelY + step;
+        int hintsY = settingsY + step;
+        int optionsY = hintsY + step;
         int optionRows = (OPTIONS.length + 1) / 2;
-        int resetY = optionsY + optionRows * 24 + 4;
-        int backY = Math.max(resetY + 24, this.height / 6 + 168);
+        int resetY = optionsY + optionRows * step;
         selectedModel = OptionTracker.getString(OptionTracker.Option.MODEL);
 
         pipelineButton = new ButtonWidget(this.width / 2 - 155, pipelineY, 310, 20,
@@ -74,14 +86,33 @@ public class STOptionsScreen extends Screen {
                     refreshPipelineWidgets();
                 },
                 (button, matrices, mouseX, mouseY) -> {
-                    String text = Pipeline.current() == Pipeline.NATIVE
+                    String text = StrongholdTrainer.ML_DISABLED
+                            ? "Native models are unavailable on this system. Eye Belief, timing and route statistics remain available."
+                            : Pipeline.current() == Pipeline.NATIVE
                             ? "Use StrongholdTrainer's built-in models."
                             : "Use the Eye Inside Python backend.";
                     this.renderTooltip(matrices,
                             textRenderer.wrapLines(new LiteralText(text), 256),
                             mouseX, mouseY);
                 });
+        pipelineButton.active = !StrongholdTrainer.ML_DISABLED;
         this.addButton(pipelineButton);
+
+        EyeInsideRuntime runtime = EyeInsideRuntime.get();
+        retryButton = addButton(new ButtonWidget(width / 2 - 155, installationY, 75, 20,
+                new LiteralText("Retry"), button -> runtime.restart(false),
+                (button, matrices, mouseX, mouseY) -> renderEyeInsideTooltip(matrices, mouseX, mouseY)));
+        repairButton = addButton(new ButtonWidget(width / 2 - 75, installationY, 150, 20,
+                new LiteralText("Repair Installation"), button -> runtime.restart(true),
+                (button, matrices, mouseX, mouseY) -> renderTooltip(matrices,
+                        textRenderer.wrapLines(new LiteralText(bundled
+                                ? "Reinstall the runtime and bundled cores from this JAR. Keep your settings and custom cores."
+                                : "This development JAR has no bundled runtime."), 220), mouseX, mouseY)));
+        addButton(new ButtonWidget(width / 2 + 80, installationY, 75, 20,
+                new LiteralText("Open Logs"), button -> openLogs(),
+                (button, matrices, mouseX, mouseY) -> renderTooltip(matrices,
+                        textRenderer.wrapLines(new LiteralText(runtime.getRoot().resolve("logs").toString()), 220),
+                        mouseX, mouseY)));
 
         nativeModelButton = new ButtonWidget(this.width / 2 - 155, modelY, 310, 20,
                 new LiteralText("Loaded Model: " + selectedModel),
@@ -166,11 +197,11 @@ public class STOptionsScreen extends Screen {
         this.addButton(hintsButton);
         this.addButton(hintsSettingsButton);
 
-        int y = optionsY - 24;
+        int y = optionsY - step;
         boolean row = false;
         for (OptionTracker.Option option : OPTIONS) {
             ButtonWidget widget = new ButtonWidget((this.width / 2) - (row ? -5 : 155),
-                    y += row ? 0 : 24,
+                    y += row ? 0 : step,
                     150,
                     20,
                     new LiteralText(option.label + ": ")
@@ -200,7 +231,7 @@ public class STOptionsScreen extends Screen {
                                 : EyeInsideSettings.paused() ? "Resume repetitions for the current observation."
                                 : OptionTracker.Option.EYE_PAUSED.tooltip), 220), mouseX, mouseY));
         this.addButton(pauseButton);
-        resetRunButton = new ButtonWidget(this.width / 2 - 155, resetY, 310, 20,
+        resetRunButton = new ButtonWidget(this.width / 2 - 155, resetY, 230, 20,
                 new LiteralText("Reset Run to Stronghold Entrance"),
                 buttonWidget -> {
                     if (client != null && client.getServer() != null) {
@@ -219,10 +250,19 @@ public class STOptionsScreen extends Screen {
                 });
         this.addButton(resetRunButton);
 
-        this.addButton(new ButtonWidget(this.width / 2 - 100, backY, 200, 20,
+        this.addButton(new ButtonWidget(this.width / 2 + 80, resetY, 75, 20,
                 ScreenTexts.BACK,
                 buttonWidget -> MinecraftClient.getInstance().openScreen(this.parent)));
         refreshPipelineWidgets();
+    }
+
+    private static void openLogs() {
+        Path root = EyeInsideRuntime.get().getRoot();
+        CompletableFuture.runAsync(() -> {
+            Path logs = root.resolve("logs");
+            if (!Files.isDirectory(logs)) logs = root.getParent().resolve("logs");
+            Util.getOperatingSystem().open(logs.toFile());
+        });
     }
 
     @Override
@@ -236,8 +276,14 @@ public class STOptionsScreen extends Screen {
         }
         Pipeline pipeline = Pipeline.current();
         boolean eyeInside = pipeline == Pipeline.EYE_INSIDE;
+        BackendStatus status = EyeInsideRuntime.get().getStatus();
+        BackendCapabilities capabilities = EyeInsideRuntime.get().getCapabilities();
+        retryButton.active = status.state == BackendState.FAILED;
+        repairButton.active = status.state != BackendState.INSTALLING && status.state != BackendState.STARTING
+                && bundled;
         pauseButton.visible = eyeInside;
-        pauseButton.active = eyeInside && EyeInsideRuntime.get().getStatus().state == BackendState.READY
+        pauseButton.active = eyeInside && status.state == BackendState.READY && capabilities != null
+                && capabilities.findCore(EyeInsideSettings.selectedCoreId(capabilities)) != null
                 && !"single".equals(EyeInsideSettings.repetitionMode());
         pauseButton.setMessage(new LiteralText(EyeInsideSettings.paused() ? "Resume Sampling" : "Pause Sampling"));
         pipelineButton.setMessage(new LiteralText("ML Pipeline: " + pipeline.displayName));
@@ -256,8 +302,6 @@ public class STOptionsScreen extends Screen {
         }
 
         if (eyeInside) {
-            BackendStatus status = EyeInsideRuntime.get().getStatus();
-            BackendCapabilities capabilities = EyeInsideRuntime.get().getCapabilities();
             if (status.state == BackendState.READY && capabilities != null) {
                 BackendCapabilities.Environment environment =
                         capabilities.findEnvironment(OptionTracker.getString(
@@ -357,6 +401,10 @@ public class STOptionsScreen extends Screen {
         switch (status.state) {
             case NOT_STARTED:
                 return "not started";
+            case INSTALLING:
+                return "installing...";
+            case INSTALLED:
+                return "installed";
             case STARTING:
                 return "starting...";
             case READY:
@@ -365,7 +413,7 @@ public class STOptionsScreen extends Screen {
                 if (status.retryAtMillis > 0) {
                     return "restarting in " + secondsUntil(status.retryAtMillis) + "s";
                 }
-                return "backend failed";
+                return "unavailable";
             default:
                 return "";
         }
@@ -472,12 +520,26 @@ public class STOptionsScreen extends Screen {
             case NOT_STARTED:
                 text.append("Eye Inside backend has not started.");
                 break;
+            case INSTALLING:
+                text.append(status.detail);
+                break;
+            case INSTALLED:
+                text.append("Runtime installed. Choose Eye Inside to start the backend.");
+                break;
             case STARTING:
                 text.append("Eye Inside backend is starting.");
                 break;
             case READY:
                 text.append("Eye Inside backend is ready.\n");
                 text.append("Environment and model changes apply immediately to the current stronghold.");
+                BackendCapabilities caps = EyeInsideRuntime.get().getCapabilities();
+                if (caps != null) {
+                    String id = EyeInsideSettings.selectedCoreId(caps);
+                    if (caps.findCore(id) == null) {
+                        text.append("\nUnavailable core ").append(id).append(". Open Model Settings to choose a core.");
+                    }
+                    caps.coreErrors.forEach((key, reason) -> text.append("\n").append(key).append(": ").append(reason));
+                }
                 break;
             case FAILED:
                 if (status.retryAtMillis > 0) {
@@ -487,8 +549,9 @@ public class STOptionsScreen extends Screen {
                             .append("s (attempt ").append(status.retryAttempt)
                             .append("/5).");
                 } else {
-                    text.append("Eye Inside backend failed: ").append(status.error).append(".\n");
+                    text.append("Eye Inside unavailable: ").append(status.error).append(".\n");
                     appendDetail(text, status.detail);
+                    text.append("Retry or repair the installation. You can keep playing.");
                 }
                 text.append("\nLog: ").append(status.logFile == null
                         ? "(not created)" : status.logFile.toString());
@@ -509,10 +572,36 @@ public class STOptionsScreen extends Screen {
 
     @Override
     public void render(MatrixStack matrices, int mouseX, int mouseY, float delta) {
-
         this.renderBackground(matrices);
-        this.drawCenteredText(matrices, this.textRenderer, this.title, this.width / 2, 15, -1);
+        drawCenteredText(matrices, textRenderer, title, width / 2, statusY - 13, -1);
+        BackendStatus status = EyeInsideRuntime.get().getStatus();
+        BackendCapabilities caps = EyeInsideRuntime.get().getCapabilities();
+        String label = "Runtime " + eyeInsideStatusSuffix(status);
+        Formatting color = eyeInsideStatusColor(status);
+        if (status.state == BackendState.INSTALLING) {
+            label = status.detail;
+            color = Formatting.GOLD;
+        } else if (status.state == BackendState.FAILED && status.retryAtMillis == 0) {
+            label = "Unavailable: " + (status.detail.isEmpty() ? status.error : status.detail);
+        } else if (status.state == BackendState.READY && caps != null) {
+            String id = EyeInsideSettings.selectedCoreId(caps);
+            if (caps.findCore(id) == null) {
+                label = "Core unavailable: " + id + ". Open Model Settings.";
+                color = Formatting.RED;
+            } else if (!caps.coreErrors.isEmpty()) {
+                label = "Ready with core warnings. Open Model Settings.";
+                color = Formatting.GOLD;
+            } else {
+                label = "Backend " + status.backendVersion + " ready";
+                color = Formatting.GREEN;
+            }
+        }
+        if (textRenderer.getWidth(label) > 310) label = textRenderer.trimToWidth(label, 300) + "...";
+        drawCenteredText(matrices, textRenderer, new LiteralText(label).formatted(color), width / 2, statusY, -1);
         super.render(matrices, mouseX, mouseY, delta);
+        if (Math.abs(mouseX - width / 2) <= 155 && mouseY >= statusY - 2 && mouseY < statusY + 10) {
+            renderEyeInsideTooltip(matrices, mouseX, mouseY);
+        }
     }
 
     @Override

@@ -10,6 +10,8 @@ import net.fabricmc.api.ModInitializer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.Locale;
+
 public class StrongholdTrainer implements ModInitializer  {
 
     public static final String modID = "stronghold-trainer";
@@ -19,7 +21,7 @@ public class StrongholdTrainer implements ModInitializer  {
     static RendererGroup<Cuboid> doorRendererGroup = new RendererGroup<>(6, RendererGroup.RenderOption.RENDER_FRONT);
     static RendererGroup<Line> playerTracerGroup = new RendererGroup<>(20 * 60 * 5, RendererGroup.RenderOption.RENDER_BACK);
 
-    public static boolean ML_DISABLED = false;
+    public static boolean ML_DISABLED = true;
     public static boolean IS_REVIEWING = false;
 
     static public void submitRoom(Cuboid cuboid) {
@@ -32,22 +34,34 @@ public class StrongholdTrainer implements ModInitializer  {
         playerTracerGroup.addRenderer(line);
     }
 
+    private static void initializeNative() {
+        String arch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        String platform = os.startsWith("windows") ? "windows"
+                : os.startsWith("linux") ? "linux" : os.startsWith("mac") ? "macosx" : null;
+        if (!(arch.equals("x86_64") || arch.equals("amd64")) || platform == null
+                || StrongholdTrainer.class.getResource("/org/tensorflow/internal/c_api/"
+                        + platform + "-x86_64/" + System.mapLibraryName("jnitensorflow")) == null) {
+            LOGGER.info("Native models unavailable for {} {}. Eye Belief remains enabled.", os, arch);
+            return;
+        }
+        try {
+            System.setProperty("org.bytedeco.javacpp.maxphysicalbytes", "0");
+            System.setProperty("org.bytedeco.javacpp.maxbytes", "0");
+            StrongholdMachineLearning.init("models/model2.zip", "models/rnn.zip", "models/rnn_4.zip",
+                    "models/rl_rnn_2.2.zip", "models/rl_rnn_2.3.zip", "models/rl_rnn_3.zip");
+            ML_DISABLED = false;
+        } catch (RuntimeException | LinkageError error) {
+            LOGGER.warn("Native models unavailable. Eye Belief remains enabled.", error);
+        }
+    }
+
     @Override
     public void onInitialize() {
-        System.setProperty("org.bytedeco.javacpp.maxphysicalbytes", "0");
-        System.setProperty("org.bytedeco.javacpp.maxbytes", "0");
-
         OptionTracker.init();
         StrongholdTrainerStats.register();
+        initializeNative();
 
-        LOGGER.info("Checking if TensorFlow Java supports this architecture...");
-        if(!(System.getProperty("os.arch").contains("64") || !System.getProperty("os.arch").contains("arm"))){
-            LOGGER.error(System.getProperty("os.arch") + " not supported! Disabling ML operations.");
-            ML_DISABLED = true;
-        }
-        StrongholdMachineLearning.init("models/model2.zip", "models/rnn.zip", "models/rnn_4.zip", "models/rl_rnn_2.2.zip", "models/rl_rnn_2.3.zip", "models/rl_rnn_3.zip");
-
-        LOGGER.info(System.getProperty("os.arch") + " is supported! Initializing ML... ");
         RenderQueue.get().add("hand", matrixStack -> {
             RenderSystem.pushMatrix();
             RenderSystem.multMatrix(matrixStack.peek().getModel());

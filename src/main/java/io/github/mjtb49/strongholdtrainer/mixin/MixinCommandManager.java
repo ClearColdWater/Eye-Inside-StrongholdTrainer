@@ -1,6 +1,7 @@
 package io.github.mjtb49.strongholdtrainer.mixin;
 
 import com.mojang.brigadier.CommandDispatcher;
+import io.github.mjtb49.strongholdtrainer.StrongholdTrainer;
 import io.github.mjtb49.strongholdtrainer.commands.*;
 import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
 import net.minecraft.server.command.CommandManager;
@@ -25,12 +26,14 @@ public abstract class MixinCommandManager {
     @Inject(method = "<init>(Lnet/minecraft/server/command/CommandManager$RegistrationEnvironment;)V", at = @At("RETURN"))
     public void CommandManager(CommandManager.RegistrationEnvironment environment, CallbackInfo ci) {
         NewStrongholdCommand.register(dispatcher);
-        NextMistakeCommand.register(dispatcher);
+        if (!StrongholdTrainer.ML_DISABLED) {
+            NextMistakeCommand.register(dispatcher);
+            new ModelOptionCommand().register(dispatcher);
+        }
         new BooleanOptionCommand(OptionTracker.Option.HINTS).register(dispatcher);
         new BooleanOptionCommand(OptionTracker.Option.TRACE).register(dispatcher);
         new BooleanOptionCommand(OptionTracker.Option.ALLOW_SCUFFED).register(dispatcher);
         new DoorLabelCommand().register(dispatcher);
-        new ModelOptionCommand().register(dispatcher);
         CustomInventoryCommand.register(dispatcher);
         STInfoCommand.register(dispatcher);
     }
