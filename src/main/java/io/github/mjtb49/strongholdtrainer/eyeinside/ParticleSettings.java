@@ -17,7 +17,7 @@ public final class ParticleSettings {
     public static final class Field {
         public final String key, label, type, description, group, subgroup, condition, rule;
         public final JsonElement initial;
-        public final boolean dynamic;
+        public final boolean dynamic, advanced;
         public final Map<String, String> options = new LinkedHashMap<>();
         private final JsonElement min, max;
         private final boolean exclusiveMin;
@@ -31,6 +31,7 @@ public final class ParticleSettings {
             subgroup = string(json, "subgroup", "");
             condition = string(json, "requires_positive", "");
             rule = string(json, "auto_description", "");
+            advanced = json.has("advanced") && json.get("advanced").getAsBoolean();
             dynamic = json.has("auto") && json.get("auto").getAsBoolean();
             initial = dynamic ? null : json.get("default");
             min = json.get("min");
@@ -58,6 +59,7 @@ public final class ParticleSettings {
             this.initial = initial == null ? null : new JsonPrimitive(initial);
             this.type = initial instanceof Double ? "float" : "int";
             this.group = this.subgroup = this.condition = this.rule = "";
+            this.advanced = false;
             this.dynamic = initial == null;
             this.min = new JsonPrimitive(min);
             this.max = max == null ? null : new JsonPrimitive(max);
@@ -119,7 +121,8 @@ public final class ParticleSettings {
     private final JsonObject cores;
     public final BackendCapabilities capabilities;
     public FilterCore core;
-    public String mode;
+    private String mode;
+    private boolean paused;
 
     public ParticleSettings(BackendCapabilities capabilities, JsonObject stored) {
         this.capabilities = capabilities;
@@ -128,10 +131,33 @@ public final class ParticleSettings {
         cores = child(state, "cores");
         String selected = string(state, "core", "");
         core = selected.isEmpty() ? capabilities.defaultCore : capabilities.selection(selected);
-        mode = string(state, "repetition_mode", "single");
-        if (!MODES.contains(mode)) mode = "single";
+        setMode(string(state, "repetition_mode", "single"));
     }
 
+    public String mode() {
+        return mode;
+    }
+
+    public void setMode(String value) {
+        mode = MODES.contains(value) ? value : "single";
+        if ("single".equals(mode)) paused = false;
+    }
+
+    public boolean paused() {
+        return paused;
+    }
+
+    public void setPaused(boolean value) {
+        paused = value && !"single".equals(mode);
+    }
+
+    public ParticleSettings copy(BackendCapabilities capabilities) {
+        ParticleSettings copy = new ParticleSettings(capabilities, snapshot());
+        copy.setPaused(paused);
+        return copy;
+    }
+
+    // Only persistent settings belong in the options file.
     public JsonObject snapshot() {
         state.addProperty("core", core.id);
         state.addProperty("repetition_mode", mode);
@@ -186,13 +212,8 @@ public final class ParticleSettings {
     }
 
     public void resetModel() {
-        mode = "single";
-        for (Field f : Arrays.asList(BUDGET, RUNS, ANCESTORS)) common.remove(f.key);
-    }
-
-    public void resetShared() {
-        common.remove(THREADS.key);
-        common.remove(SEED.key);
+        setMode("single");
+        for (Field f : Arrays.asList(BUDGET, RUNS, ANCESTORS, THREADS, SEED)) common.remove(f.key);
     }
 
     public void resetCore() {
@@ -225,7 +246,7 @@ public final class ParticleSettings {
         return params;
     }
 
-    public JsonObject payload(boolean paused) {
+    public JsonObject payload() {
         JsonObject model = samplingParams();
         model.addProperty("repetition_mode", mode);
         model.addProperty("paused", paused);

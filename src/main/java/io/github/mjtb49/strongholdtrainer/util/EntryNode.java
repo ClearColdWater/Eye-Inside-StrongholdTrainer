@@ -9,6 +9,8 @@ public final class EntryNode {
     public final Type type;
     public final BlockPos startBlock;
     public StructurePiece pointer = null;
+    // Original slot for an attempted exit obscured by a Five Way wall.
+    public int hiddenSlot = -1;
 
     public EntryNode(BlockBox box, Type type) {
         this.box = box;

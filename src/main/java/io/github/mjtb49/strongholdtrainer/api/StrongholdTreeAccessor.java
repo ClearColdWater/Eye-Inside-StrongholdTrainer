@@ -7,6 +7,11 @@ import java.util.List;
 import java.util.Map;
 
 public interface StrongholdTreeAccessor {
+    // Slots are assigned before the Native model reorders the children.
+    static long childHash(long parentHash, int slot) {
+        return Long.remainderUnsigned(parentHash * 1000000007L + slot, (1L << 61) - 1);
+    }
+
     void addPiece(StructurePiece piece);
     void registerPiece(StructurePiece piece);
     ArrayList<StructurePiece> getPieces();

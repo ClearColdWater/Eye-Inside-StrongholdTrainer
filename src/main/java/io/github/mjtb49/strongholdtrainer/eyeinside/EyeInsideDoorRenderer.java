@@ -82,7 +82,7 @@ public final class EyeInsideDoorRenderer {
         double predictedValue = 0.0;
         if (predictedEnabled && digest != null) {
             for (EntryNode node : ((EntranceAccessor) current).getEntrances()) {
-                Long neighborHash = neighborHashOf(node, parentHash, tree);
+                Long neighborHash = neighborHashOf(node, currentHash, parentHash, tree);
                 if (neighborHash == null) {
                     continue;
                 }
@@ -99,11 +99,7 @@ public final class EyeInsideDoorRenderer {
         hudLines = hud(digest);
 
         for (EntryNode node : ((EntranceAccessor) current).getEntrances()) {
-            if (node.pointer == null && node.type == EntryNode.Type.FORWARDS) {
-                continue;
-            }
-
-            Long neighborHash = neighborHashOf(node, parentHash, tree);
+            Long neighborHash = neighborHashOf(node, currentHash, parentHash, tree);
             if (neighborHash == null) {
                 continue;
             }
@@ -167,12 +163,12 @@ public final class EyeInsideDoorRenderer {
         }
     }
 
-    private static Long neighborHashOf(EntryNode node, Long parentHash,
+    private static Long neighborHashOf(EntryNode node, long currentHash, Long parentHash,
                                        StrongholdTreeAccessor tree) {
-        if (node.type == EntryNode.Type.FORWARDS) {
-            return node.pointer == null ? null : tree.getAncestryHash(node.pointer);
-        }
-        return parentHash;
+        if (node.type == EntryNode.Type.BACKWARDS) return parentHash;
+        if (node.pointer != null) return tree.getAncestryHash(node.pointer);
+        if (node.hiddenSlot < 0) return null;
+        return StrongholdTreeAccessor.childHash(currentHash, node.hiddenSlot);
     }
 
     // The backend combines real frontier masses within each run. Looking up

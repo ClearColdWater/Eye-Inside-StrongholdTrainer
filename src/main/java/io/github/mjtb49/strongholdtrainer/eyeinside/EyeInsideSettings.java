@@ -9,6 +9,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public final class EyeInsideSettings {
+    // Pause lasts for this game session only, including world and core changes.
+    private static volatile boolean samplingPaused;
+
     private EyeInsideSettings() {
     }
 
@@ -28,29 +31,15 @@ public final class EyeInsideSettings {
         return OptionTracker.getBoolean(OptionTracker.Option.EYE_SAMPLING_DETAILS);
     }
 
-    public static boolean paused() {
-        return OptionTracker.getBoolean(OptionTracker.Option.EYE_PAUSED);
-    }
-
-    public static void togglePause() {
-        OptionTracker.setOption(OptionTracker.Option.EYE_PAUSED, new JsonPrimitive(!paused()));
-        OptionTracker.writeOptions();
-        EyeInsideRuntime.get().configure();
-    }
-
     private static JsonObject particleConfig() {
         JsonElement config = rootConfig().get(modelScopeKey("eye_belief"));
         return config != null && config.isJsonObject() ? config.getAsJsonObject() : new JsonObject();
     }
 
-    public static String repetitionMode() {
-        JsonElement mode = particleConfig().get("repetition_mode");
-        return mode != null && mode.isJsonPrimitive() && ParticleSettings.MODES.contains(mode.getAsString())
-                ? mode.getAsString() : "single";
-    }
-
     public static ParticleSettings loadParticles(BackendCapabilities capabilities) {
-        return new ParticleSettings(capabilities, particleConfig());
+        ParticleSettings draft = new ParticleSettings(capabilities, particleConfig());
+        draft.setPaused(samplingPaused);
+        return draft;
     }
 
     public static String selectedCoreId(BackendCapabilities capabilities) {
@@ -63,6 +52,7 @@ public final class EyeInsideSettings {
         JsonObject root = copyRootConfig();
         root.add(modelScopeKey("eye_belief"), draft.snapshot());
         OptionTracker.setOption(OptionTracker.Option.EYE_INSIDE_CONFIG, root);
+        samplingPaused = draft.paused();
         OptionTracker.writeOptions();
         EyeInsideRuntime.get().configure();
     }
@@ -131,7 +121,7 @@ public final class EyeInsideSettings {
                 environmentScopeKey(environmentId),
                 environment == null ? null : environment.config)));
         if ("eye_belief".equals(modelId) && capabilities != null) {
-            payload.add("model", loadParticles(capabilities).payload(paused()));
+            payload.add("model", loadParticles(capabilities).payload());
         } else {
             payload.add("model", toJsonObject(loadValues(
                     modelScopeKey(modelId), model == null ? null : model.config)));

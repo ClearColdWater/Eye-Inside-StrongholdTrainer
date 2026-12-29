@@ -12,7 +12,6 @@ import java.util.*;
 
 @Mixin(StrongholdGenerator.Start.class)
 public class MixinStrongholdGeneratorStart implements StrongholdTreeAccessor {
-    private static final long HASH_MODULUS = (1L << 61) - 1;
     private static final long ROOT_ANCESTRY_HASH = 42L;
     private Map<StructurePiece, List<StructurePiece>> tree = new HashMap<>();
     private ArrayList<StructurePiece> pieces = new ArrayList<>();
@@ -30,8 +29,7 @@ public class MixinStrongholdGeneratorStart implements StrongholdTreeAccessor {
                 parents.put(piece, parent);
                 Long parentHash = ancestryHashes.get(parent);
                 if (parentHash != null) {
-                    ancestryHashes.put(piece, Long.remainderUnsigned(
-                            parentHash * 1000000007L + slot, HASH_MODULUS));
+                    ancestryHashes.put(piece, StrongholdTreeAccessor.childHash(parentHash, slot));
                 }
             }
         }

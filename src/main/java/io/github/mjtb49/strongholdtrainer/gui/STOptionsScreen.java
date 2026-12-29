@@ -50,7 +50,6 @@ public class STOptionsScreen extends Screen {
     private ButtonWidget hintsButton;
     private ButtonWidget hintsSettingsButton;
     private ButtonWidget resetRunButton;
-    private ButtonWidget pauseButton;
     private ButtonWidget retryButton;
     private ButtonWidget repairButton;
     private int statusY;
@@ -221,16 +220,6 @@ public class STOptionsScreen extends Screen {
             row = !row;
         }
 
-        pauseButton = new ButtonWidget(this.width / 2 + 5, y, 150, 20,
-                new LiteralText("Pause Sampling"), button -> {
-                    EyeInsideSettings.togglePause();
-                    refreshPipelineWidgets();
-                }, (button, matrices, mouseX, mouseY) -> renderTooltip(matrices,
-                        textRenderer.wrapLines(new LiteralText("single".equals(EyeInsideSettings.repetitionMode())
-                                ? "Choose Fixed or Continuous to enable pausing."
-                                : EyeInsideSettings.paused() ? "Resume repetitions for the current observation."
-                                : OptionTracker.Option.EYE_PAUSED.tooltip), 220), mouseX, mouseY));
-        this.addButton(pauseButton);
         resetRunButton = new ButtonWidget(this.width / 2 - 155, resetY, 230, 20,
                 new LiteralText("Reset Run to Stronghold Entrance"),
                 buttonWidget -> {
@@ -281,11 +270,6 @@ public class STOptionsScreen extends Screen {
         retryButton.active = status.state == BackendState.FAILED;
         repairButton.active = status.state != BackendState.INSTALLING && status.state != BackendState.STARTING
                 && bundled;
-        pauseButton.visible = eyeInside;
-        pauseButton.active = eyeInside && status.state == BackendState.READY && capabilities != null
-                && capabilities.findCore(EyeInsideSettings.selectedCoreId(capabilities)) != null
-                && !"single".equals(EyeInsideSettings.repetitionMode());
-        pauseButton.setMessage(new LiteralText(EyeInsideSettings.paused() ? "Resume Sampling" : "Pause Sampling"));
         pipelineButton.setMessage(new LiteralText("ML Pipeline: " + pipeline.displayName));
         nativeModelButton.visible = !eyeInside;
         nativeModelButton.active = !eyeInside;

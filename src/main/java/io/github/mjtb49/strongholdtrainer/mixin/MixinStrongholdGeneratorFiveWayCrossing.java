@@ -1,6 +1,8 @@
 package io.github.mjtb49.strongholdtrainer.mixin;
 
+import io.github.mjtb49.strongholdtrainer.api.EntranceAccessor;
 import io.github.mjtb49.strongholdtrainer.api.StrongholdTreeAccessor;
+import io.github.mjtb49.strongholdtrainer.util.EntryNode;
 import net.minecraft.structure.StrongholdGenerator;
 import net.minecraft.structure.StructurePiece;
 import net.minecraft.structure.StructurePieceType;
@@ -9,6 +11,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Overwrite;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 
 import java.util.List;
 import java.util.Random;
@@ -36,7 +39,8 @@ public abstract class MixinStrongholdGeneratorFiveWayCrossing extends Stronghold
         int i = 3;
         int j = 5;
         Direction direction = this.getFacing();
-        if (direction == Direction.WEST || direction == Direction.NORTH) {
+        boolean mirrored = direction == Direction.WEST || direction == Direction.NORTH;
+        if (mirrored) {
             i = 8 - i;
             j = 8 - j;
         }
@@ -44,28 +48,40 @@ public abstract class MixinStrongholdGeneratorFiveWayCrossing extends Stronghold
         this.method_14874((StrongholdGenerator.Start)structurePiece, list, random, 5, 1);
         if (this.lowerLeftExists) {
             this.method_14870((StrongholdGenerator.Start)structurePiece, list, random, i, 1);
+            if (mirrored && !this.upperLeftExists) eyeInside$markHidden(1);
         } else {
             ((StrongholdTreeAccessor) structurePiece).addPiece(null);
         }
 
         if (this.upperLeftExists) {
             this.method_14870((StrongholdGenerator.Start)structurePiece, list, random, j, 7);
+            if (mirrored && !this.lowerLeftExists) eyeInside$markHidden(2);
         } else {
             ((StrongholdTreeAccessor) structurePiece).addPiece(null);
         }
 
         if (this.lowerRightExists) {
             this.method_14873((StrongholdGenerator.Start)structurePiece, list, random, i, 1);
+            if (mirrored && !this.upperRightExists) eyeInside$markHidden(3);
         } else {
             ((StrongholdTreeAccessor) structurePiece).addPiece(null);
         }
 
         if (this.upperRightExists) {
             this.method_14873((StrongholdGenerator.Start)structurePiece, list, random, j, 7);
+            if (mirrored && !this.lowerRightExists) eyeInside$markHidden(4);
         } else {
             ((StrongholdTreeAccessor) structurePiece).addPiece(null);
         }
 
         ((StrongholdTreeAccessor) structurePiece).correctOrder5Way();
+    }
+
+    // MixinStrongholdPiece appends the entrance before trying to place the
+    // child. In a mirrored crossing only the paired attempt opens its wall.
+    @Unique
+    private void eyeInside$markHidden(int slot) {
+        List<EntryNode> entrances = ((EntranceAccessor) this).getEntrances();
+        entrances.get(entrances.size() - 1).hiddenSlot = slot;
     }
 }
