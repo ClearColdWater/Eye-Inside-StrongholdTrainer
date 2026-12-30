@@ -29,6 +29,9 @@
     "WorldSavePathAccessor"
   ],
   "client": [
+    "MixinMapKeys",
+    "MixinMapLanguage",
+    "MixinMapInput",
     "MixinInGameHud"
   ],
   "injectors": {

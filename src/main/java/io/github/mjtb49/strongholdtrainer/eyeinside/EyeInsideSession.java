@@ -5,6 +5,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import java.util.List;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 
 public final class EyeInsideSession {
     private static final long ANALYSIS_TIMEOUT_MS = 30000L;
@@ -76,9 +79,13 @@ public final class EyeInsideSession {
                 new JsonObject(), ANALYSIS_TIMEOUT_MS));
     }
 
+    /** The environment grants visibility independently of the current sampling run. */
+    public enum Disclosure { VISITED, KNOWN, LIBRARY, OBSCURED, HIDDEN }
+
     public static final class Update {
         public final boolean running;
         public final BeliefDigest digest;
+        public final Map<Long, Disclosure> mapView;
 
         private Update(JsonObject result) throws BackendException {
             JsonElement active = result.get("running");
@@ -91,6 +98,18 @@ public final class EyeInsideSession {
                 throw new BackendException(BackendError.IO_ERROR, "invalid belief_digest");
             }
             digest = value == null ? null : BeliefDigest.fromJson(value.getAsJsonObject());
+            Map<Long, Disclosure> rooms = new HashMap<>();
+            if (result.has("map_view")) {
+                try {
+                    for (var entry : result.getAsJsonObject("map_view").entrySet()) {
+                        rooms.put(Long.parseUnsignedLong(entry.getKey()),
+                                Disclosure.valueOf(entry.getValue().getAsString().toUpperCase(Locale.ROOT)));
+                    }
+                } catch (RuntimeException ex) {
+                    throw new BackendException(BackendError.IO_ERROR, "Invalid map_view", ex);
+                }
+            }
+            mapView = Map.copyOf(rooms);
         }
     }
 }

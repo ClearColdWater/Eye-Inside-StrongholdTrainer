@@ -191,7 +191,7 @@ public class STOptionsScreen extends Screen {
                         new HintsSettingsScreen(new LiteralText("Hints Settings"), this)),
                 (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
                         textRenderer.wrapLines(new LiteralText(
-                                "Configure player trace, door labels, ground truth and predicted."), 128),
+                                "Configure the map, player trace, door labels and route hints."), 128),
                         mouseX, mouseY));
         this.addButton(hintsButton);
         this.addButton(hintsSettingsButton);

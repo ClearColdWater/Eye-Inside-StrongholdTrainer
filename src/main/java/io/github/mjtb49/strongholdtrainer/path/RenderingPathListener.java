@@ -3,6 +3,7 @@ package io.github.mjtb49.strongholdtrainer.path;
 import io.github.mjtb49.strongholdtrainer.StrongholdTrainer;
 import io.github.mjtb49.strongholdtrainer.api.EntranceAccessor;
 import io.github.mjtb49.strongholdtrainer.eyeinside.Pipeline;
+import io.github.mjtb49.strongholdtrainer.map.MapRun;
 import io.github.mjtb49.strongholdtrainer.api.StartAccessor;
 import io.github.mjtb49.strongholdtrainer.api.StrongholdTreeAccessor;
 import io.github.mjtb49.strongholdtrainer.ml.StrongholdMachineLearning;
@@ -49,6 +50,7 @@ public class RenderingPathListener extends AbstractPathListener {
             if (event.equals(StrongholdPath.PathEvent.PATH_UPDATE)) {
                 if (Pipeline.current() != Pipeline.EYE_INSIDE) {
                     updateMLChoice(strongholdPath.getStructureStart(), strongholdPath.getLatest().getCurrentPiece());
+                    MapRun.nativePolicy(strongholdPath, percents, mlChosen);
                 }
                 drawRoomsAndDoors(strongholdPath.getStructureStart(), strongholdPath.getStart(), strongholdPath.getLatest().getCurrentPiece());
             }

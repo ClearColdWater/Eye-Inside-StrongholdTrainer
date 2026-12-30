@@ -13,6 +13,7 @@ import java.util.Map;
 public class OptionTracker {
 
     public enum Option {
+        FLOOR_MAP("floorMap", new JsonObject(), "Map Settings", "Stronghold floor map and layers."),
         TRACE("trace", true, "Player Trace", "When hints are on, the trace shows the path you took."),
         HINTS("hints", true, "Hints", "Shows outlines and text around/in exits with perfect travel and ML output."),
         DOOR_LABELS("doorLabels", false, "Door Labels", "When hints are on, shows labels for hints."),

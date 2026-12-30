@@ -3,6 +3,7 @@ package io.github.mjtb49.strongholdtrainer.gui;
 import com.google.gson.JsonPrimitive;
 import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
 import io.github.mjtb49.strongholdtrainer.eyeinside.Pipeline;
+import io.github.mjtb49.strongholdtrainer.map.MapSettingsScreen;
 import io.github.mjtb49.strongholdtrainer.util.OptionTracker;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
@@ -11,6 +12,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.text.LiteralText;
 import net.minecraft.text.Text;
+import net.minecraft.text.TranslatableText;
 import net.minecraft.util.Formatting;
 
 import java.util.HashMap;
@@ -42,7 +44,7 @@ public class HintsSettingsScreen extends Screen {
 
     @Override
     protected void init() {
-        int y = Math.max(40, this.height / 6);
+        int y = Math.max(29, Math.min(this.height / 6, this.height - 188));
         for (OptionTracker.Option option : details ? DETAILS : OPTIONS) {
             this.addButton(new ButtonWidget(this.width / 2 - 100, y, 200, 20,
                     new LiteralText(option.label + ": ")
@@ -61,10 +63,21 @@ public class HintsSettingsScreen extends Screen {
                             mouseX, mouseY)));
             y += 24;
         }
+        if (!details) {
+            y += 8;
+            this.addButton(new ButtonWidget(this.width / 2 - 100, y, 200, 20,
+                    new TranslatableText("strongholdtrainer.map.settings_link"),
+                    button -> client.openScreen(new MapSettingsScreen(this)),
+                    (b, matrices, mx, my) -> renderTooltip(matrices, textRenderer.wrapLines(
+                            new TranslatableText("strongholdtrainer.map.settings.tip"), 160), mx, my)));
+            y += 24;
+        }
         if (!details && Pipeline.current() == Pipeline.EYE_INSIDE) {
             this.addButton(new ButtonWidget(this.width / 2 - 100, y, 200, 20,
                     new LiteralText("Eye Belief Details..."), button -> client.openScreen(
-                            new HintsSettingsScreen(new LiteralText("Eye Belief Details"), this, true))));
+                            new HintsSettingsScreen(new LiteralText("Eye Belief Details"), this, true)),
+                    (b, matrices, mx, my) -> renderTooltip(matrices, textRenderer.wrapLines(
+                            new LiteralText("Show sampling details and uncertainty beside the in-world door estimates."), 155), mx, my)));
             y += 24;
         }
         this.addButton(new ButtonWidget(this.width / 2 - 100, y + 8, 200, 20,

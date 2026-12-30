@@ -42,6 +42,12 @@ A release build uses the target-specific Gradle property `-PtargetPlatform=windo
 
 The parent project documents the current interface in `docs/cores.md` and `docs/runtime.md`. Run `python tools/test_java.py` from that project to exercise the Java session, configuration migration and native sampling together.
 
+## Floor map
+
+Under **Controls → Stronghold Map**, N toggles the minimap, holding K doubles its coverage at fixed scale, and M opens the non-pausing map. Both maps require Hints. The minimap rotates with the player by default and shows 48 × 48 blocks at 35% of screen height. Door Probability uses white numbers and takes priority over cyan Frontier Probability on shared exits. The floor map package shares one projection for both views. It applies the active environment's visibility snapshot before fitting or hit testing. A separate per-run trace records physical movement. Map preferences are stored in the `floorMap` object in `strongholdOptions.json`.
+
+The companion bridge provides `map_view` on begin and step. Rebuild the development backend when changing these messages. The parent project's `tools/test_java.py` exercises the visibility projection and a live backend session.
+
 ## Earlier fork changes
 
 The R1 to R3 entries describe earlier versions. Their installer, sampler fields and protocol have been superseded.

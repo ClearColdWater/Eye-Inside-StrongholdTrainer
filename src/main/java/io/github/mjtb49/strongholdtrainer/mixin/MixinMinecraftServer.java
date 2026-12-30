@@ -4,6 +4,7 @@ import io.github.mjtb49.strongholdtrainer.StrongholdTrainer;
 import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
 import io.github.mjtb49.strongholdtrainer.api.StartAccessor;
 import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsidePathListener;
+import io.github.mjtb49.strongholdtrainer.map.MapRun;
 import io.github.mjtb49.strongholdtrainer.path.DimensionPathListener;
 import io.github.mjtb49.strongholdtrainer.path.RenderingPathListener;
 import io.github.mjtb49.strongholdtrainer.path.StatsPathListener;
@@ -96,6 +97,7 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
 
     private void tracePlayer(ServerPlayerEntity player) {
         if (currentPath != null && !currentPath.isFinished()) {
+            MapRun.trace(currentPath, player.getPos());
             if (!player.isSpectator() && !player.isCreative() && OptionTracker.getBoolean(OptionTracker.Option.TRACE)) {
                 if (lastPlayerPosition != null)
                     if (lastPlayerPosition.distanceTo(player.getPos()) < 10)

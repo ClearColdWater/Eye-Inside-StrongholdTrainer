@@ -2,6 +2,7 @@ package io.github.mjtb49.strongholdtrainer.eyeinside;
 
 import io.github.mjtb49.strongholdtrainer.api.StartAccessor;
 import io.github.mjtb49.strongholdtrainer.api.StrongholdTreeAccessor;
+import io.github.mjtb49.strongholdtrainer.map.MapRun;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPath;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPathEntry;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPathListener;
@@ -62,6 +63,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         this.parentByHash.clear();
         this.portalBranch.clear();
         buildTreeMaps();
+        MapRun.start(path);
         path.addListener(this);
         EyeInsideRuntime.get().attachPath(this);
         if (Pipeline.current() == Pipeline.EYE_INSIDE && path.getStart() == null) {
@@ -72,6 +74,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
     @Override
     public synchronized void detach() {
         if (path != null) {
+            MapRun.end(path);
             path.removeListener(this);
             path = null;
             EyeInsideRuntime.get().detachPath(this);
@@ -108,6 +111,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
 
     @Override
     public synchronized void update(StrongholdPath.PathEvent event) {
+        if (event == StrongholdPath.PathEvent.PATH_UPDATE) MapRun.visit(path);
         if (Pipeline.current() != Pipeline.EYE_INSIDE) {
             return;
         }
@@ -190,11 +194,11 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         beginInFlight = true;
         long generation = pathGeneration;
         runtime.begin(start.getWorldSeed(), start.getChunkX(), start.getChunkZ(),
-                () -> onBeginSuccess(generation),
+                update -> onBeginSuccess(generation, update),
                 error -> onBeginFailure(generation, error));
     }
 
-    private void onBeginSuccess(long generation) {
+    private void onBeginSuccess(long generation, EyeInsideSession.Update update) {
         synchronized (this) {
             if (path == null || generation != pathGeneration) {
                 return;
@@ -202,6 +206,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
             beginInFlight = false;
             initialized = true;
             observed.add(ROOT_HASH);
+            MapRun.observe(path, update.mapView);
             processHistory();
         }
     }
@@ -296,17 +301,18 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         long generation = pathGeneration;
         final int end = batchEnd;
         EyeInsideRuntime.get().step(batch,
-                () -> onStepSuccess(generation, batch, end),
+                update -> onStepSuccess(generation, batch, end, update),
                 error -> onStepFailure(generation, end, error));
     }
 
-    private void onStepSuccess(long generation, List<Long> batch, int end) {
+    private void onStepSuccess(long generation, List<Long> batch, int end, EyeInsideSession.Update update) {
         synchronized (this) {
             if (path == null || generation != pathGeneration) {
                 return;
             }
             requestInFlight = false;
             observed.addAll(batch);
+            MapRun.observe(path, update.mapView);
             processedHistorySize = end;
             processHistory();
         }
@@ -321,6 +327,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
                 && digest.runs == beliefDigest.runs
                 && java.util.Objects.equals(digest.error, beliefDigest.error)))) return;
         beliefDigest = digest;
+        MapRun.sample(path, token, digest);
         renderer.render(path, observed, digest, parentByHash, portalBranch);
     }
 

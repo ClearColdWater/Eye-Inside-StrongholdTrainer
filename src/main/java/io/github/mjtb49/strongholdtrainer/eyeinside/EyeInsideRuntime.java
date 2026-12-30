@@ -387,15 +387,15 @@ public final class EyeInsideRuntime {
     // A pending step must still be acknowledged after an unrelated configure.
     // Only its sampling result is obsolete. Replay is reserved for a new session.
     private synchronized void sampleRequest(Request<EyeInsideSession.Update> action,
-                                            Runnable accepted, Consumer<BackendException> failure) {
+                                            Consumer<EyeInsideSession.Update> accepted, Consumer<BackendException> failure) {
         long token = sampleGeneration.incrementAndGet();
         request(action, update -> {
-            accepted.run();
+            accepted.accept(update);
             publish(token, update, false);
         }, failure);
     }
 
-    boolean isCurrentSample(long token) {
+    public boolean isCurrentSample(long token) {
         return observing && sampleGeneration.get() == token && !shuttingDown
                 && session != null && Pipeline.current() == Pipeline.EYE_INSIDE;
     }
@@ -422,7 +422,7 @@ public final class EyeInsideRuntime {
     }
 
     public synchronized void begin(long worldSeed, int chunkX, int chunkZ,
-                                   Runnable accepted, Consumer<BackendException> failure) {
+                                   Consumer<EyeInsideSession.Update> accepted, Consumer<BackendException> failure) {
         String environment = OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT);
         String model = OptionTracker.getString(OptionTracker.Option.EYE_BELIEF_MODEL);
         JsonObject config = EyeInsideSettings.buildConfigPayload(capabilities, environment, model);
@@ -434,7 +434,7 @@ public final class EyeInsideRuntime {
         }, accepted, failure);
     }
 
-    public void step(List<Long> actionFrontiers, Runnable accepted,
+    public void step(List<Long> actionFrontiers, Consumer<EyeInsideSession.Update> accepted,
                      Consumer<BackendException> failure) {
         sampleRequest(current -> current.step(actionFrontiers), accepted, failure);
     }
