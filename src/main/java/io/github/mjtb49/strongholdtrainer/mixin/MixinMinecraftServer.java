@@ -57,6 +57,7 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
     @Shadow private PlayerManager playerManager;
     private static final DecimalFormat df2 = new DecimalFormat("00.00");
 
+    private io.github.mjtb49.strongholdtrainer.map.RunSnapshot runSnapshot;
     private StructurePiece lastPiece = null;
     private static final StatsPathListener listener = new StatsPathListener();
     private final List<StructureStart<?>> visitedNull = new ArrayList<>();
@@ -133,6 +134,9 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
                     dimListener.attach(currentPath);
                     eyeInsideListener.attach(currentPath);
                     lastStart = start;
+                    lastPiece = null;
+                    runSnapshot = currentPath.getStart() == null ? null :
+                            new io.github.mjtb49.strongholdtrainer.map.RunSnapshot(world, start);
                     ticksInStronghold = -1;
                 }
 
@@ -147,6 +151,8 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
                     }
                     continue;
                 }
+                if (runSnapshot != null) runSnapshot.capture();
+                eyeInsideListener.checkDoors(world);
                 for (StructurePiece piece : start.getChildren()) {
                     if (piece.getBoundingBox().contains(player.getBlockPos())) {
                         if (shouldRefreshRooms) {
@@ -249,6 +255,8 @@ public abstract class MixinMinecraftServer implements MinecraftServerAccessor {
         listener.detach();
         dimListener.detach();
         eyeInsideListener.detach();
+        if (runSnapshot != null) runSnapshot.restore(player.getServerWorld());
+        runSnapshot = null;
         StrongholdTrainer.clearAll();
         StrongholdTrainer.IS_REVIEWING = false;
 

@@ -10,14 +10,14 @@ import java.util.*;
 
 import static io.github.mjtb49.strongholdtrainer.map.FloorPlan.*;
 import static io.github.mjtb49.strongholdtrainer.map.MapSettings.Layer.*;
-import static io.github.mjtb49.strongholdtrainer.map.MapSettings.probability;
+import static io.github.mjtb49.strongholdtrainer.eyeinside.BeliefDigest.percent;
 import static io.github.mjtb49.strongholdtrainer.map.MapScreen.tr;
 
 final class MapRenderer {
     private static final MapSettings settings = MapSettings.INSTANCE;
     static final int PLAYER = 0xffffef79, NORTH = 0xffff716b;
     static final int START = 0xed99551b, PORTAL = 0xed6525a4, CURRENT = 0xf025694c, ADJACENT = 0xe065592b;
-    static final int UNKNOWN = 0xce225b68, CHEST = 0xffffa526, SPAWNER = 0xffff424d, TRAIL = 0xcaff70b8;
+    static final int UNKNOWN = 0xff92b6c5, AMBER = 0xffffbd5a, CHEST = 0xffffa526, SPAWNER = 0xffff424d, TRAIL = 0xcaff70b8;
     static final int TRUTH_BAR = 0xff589dff, PREDICTED_BAR = 0xff50ff97;
     static final int ICE = 0xff76edf4, WHITE = 0xffeff5fc;
     private final MapCanvas c;
@@ -28,6 +28,8 @@ final class MapRenderer {
     private final double rotation, font, traceWidth, pixelsPerBlock;
     private final List<String> hover = new ArrayList<>();
     private final List<NumberTag> values = new ArrayList<>();
+    private final List<Note> notes = new ArrayList<>();
+    private record Note(long id, double x, double y, double radius, boolean vertical, String text, int color) {}
     private final Map<Long, Double> alpha = new HashMap<>();
     private final List<Visible> visible = new ArrayList<>();
     private double nearest = Double.MAX_VALUE;
@@ -96,11 +98,16 @@ final class MapRenderer {
         for (Visible v : visible) room(v);
         if (settings.layers.contains(TRACE)) trace();
         doors();
+        topology();
         player();
         if (arrowHint != null) hover.add(arrowHint);
         // Nearby exits keep placement priority even when only frontier probabilities are enabled.
         values.sort(Comparator.comparing(NumberTag::local).reversed());
         for (NumberTag value : values) number(value);
+        // Leave room for actual frontier labels before placing the side-branch breakdown.
+        for (Note n : notes) if (n.color == ICE) annotate(n);
+        for (Note n : notes) if (n.color == AMBER) annotate(n);
+        for (Note n : notes) if (n.color == WHITE) annotate(n);
         if (settings.layers.contains(TYPE) || settings.layers.contains(DEPTH)) {
             for (int i = visible.size() - 1; i >= 0; --i) label(visible.get(i));
         }
@@ -115,37 +122,36 @@ final class MapRenderer {
     private void room(Visible visibleRoom) {
         Room r = visibleRoom.room();
         double a = alpha.get(r.id());
-        boolean wall = visibleRoom.state() == Disclosure.HIDDEN;
-        boolean masked = visibleRoom.state() == Disclosure.OBSCURED;
         int floor = visibleRoom.inferred() ? 0xda434764 : 0xd62b353f;
         if (visibleRoom.adjacent()) floor = ADJACENT;
         if (r.code().equals("SPI*")) floor = START;
         if (r.code().equals("POR")) floor = PORTAL;
-        if (masked) floor = UNKNOWN;
-        if (wall) floor = 0x6fffffff;
         boolean current = r.id() == frame.current();
         if (current && !r.code().equals("POR")) floor = CURRENT;
         c.block(r.x(), r.z(), r.w(), r.d(), fade(floor, a));
-        if (!wall) {
-            boolean portal = r.code().equals("POR");
-            int border = fade(portal ? 0xffbe79ff : current ? 0xff74dfac :
-                    visibleRoom.inferred() ? 0xffb1a3dd : 0xff87929a, portal ? Math.max(.55, a) : a);
-            c.block(r.x(), r.z(), r.w(), 1, border);
-            c.block(r.x(), r.z() + r.d() - 1, r.w(), 1, border);
-            c.block(r.x(), r.z() + 1, 1, r.d() - 2, border);
-            c.block(r.x() + r.w() - 1, r.z() + 1, 1, r.d() - 2, border);
-            if (!masked) markers(visibleRoom, a);
+        boolean portal = r.code().equals("POR");
+        int border = fade(portal ? 0xffbe79ff : current ? 0xff74dfac :
+                visibleRoom.inferred() ? 0xffb1a3dd : 0xff87929a, portal ? Math.max(.55, a) : a);
+        c.block(r.x(), r.z(), r.w(), 1, border);
+        c.block(r.x(), r.z() + r.d() - 1, r.w(), 1, border);
+        c.block(r.x(), r.z() + 1, 1, r.d() - 2, border);
+        c.block(r.x() + r.w() - 1, r.z() + 1, 1, r.d() - 2, border);
+        markers(visibleRoom, a);
+        Double side = side(r.id());
+        if (a > .15 && side != null && side > 0 && c.visible(r.cx(), r.cz(), 0)) {
+            notes.add(new Note(r.id(), c.sx(r.cx(), r.cz()), c.sy(r.cx(), r.cz()), 0, false,
+                    tr("side", percent(side)), AMBER));
         }
         if (!mini && a > .15 && r.contains(c.centerX + (mouseX - (c.left + c.right) * .5) / c.scale,
                                          c.centerZ + (mouseY - (c.top + c.bottom) * .5) / c.scale)) {
             hover.clear();
-            hover.add(visibleRoom.elevationKnown() || wall || masked ? r.name() : tr("hover.unvisited"));
+            hover.add(visibleRoom.visited() ? r.name() : r.name() + " · " + tr("hover.unvisited"));
             if (r.depth() >= 0) {
-                hover.add(visibleRoom.elevationKnown() ? tr("hover.room", r.depth(), r.facing(), r.y())
-                        : tr("hover.preview", r.depth()));
+                hover.add(tr("hover.room", r.depth(), r.facing(), r.y()));
                 if (showStairs(visibleRoom))
                     hover.add(tr(r.code().equals("FIV") ? "hover.crossing" : "hover.stairs"));
                 if (visibleRoom.inferred()) hover.add(tr("hover.inferred"));
+                breakdown(r.id());
             }
         }
     }
@@ -191,11 +197,120 @@ final class MapRenderer {
         if (!mini && Math.hypot(mouseX - x, mouseY - y) <= radius) arrowHint = tr("legend.player");
     }
 
+    private Double side(long id) {
+        return frame.digest() != null && settings.layers.contains(FRONTIERS) && !frame.frontiers().contains(id)
+                ? frame.digest().sideBranch(id) : null;
+    }
+
+    private void breakdown(long id) {
+        Double side = side(id);
+        if (side == null) return;
+        double total = frame.digest().forward(id).probability;
+        hover.add(tr("hover.subtree", percent(total)));
+        hover.add(tr("hover.children", percent(total - side)));
+        hover.add(tr("hover.side", percent(side)));
+    }
+
+    private void nodeHint(Node n) {
+        hover.clear();
+        boolean unknown = n.code().equals("?");
+        if (n.state() == Disclosure.DEAD_END) hover.add(tr("hover.dead_end"));
+        else hover.add(unknown ? tr("hover.unknown") : tr("hover.identified", n.code()));
+        if (unknown) hover.add(tr("hover.preview", n.depth()));
+        else if (n.code().equals("SMA") && frame.layout().doors().stream().anyMatch(d -> d.door().child() == n.id()))
+            hover.add(tr("hover.short", n.depth(), n.thresholdY() - 1));
+        else hover.add(tr("hover.schematic", n.depth()));
+        if (n.frontier() && settings.layers.contains(FRONTIERS)) {
+            var estimate = frame.digest() == null ? null : frame.digest().forward(n.id());
+            if (estimate != null) describe(false, estimate.probability, estimate, false, false);
+            else hover.add(tr("legend.frontier"));
+        } else breakdown(n.id());
+    }
+
+    private double nodeAlpha(Node n) {
+        if (slice && (level < n.thresholdY() - 1 || level > n.thresholdY() + 2)) return 0;
+        return alpha.getOrDefault(n.anchor(), 0.);
+    }
+
+    private void topology() {
+        double r = Math.min(mini ? 4 : 8, Math.max(traceWidth * 2.4, c.scale * .78));
+        double stroke = Math.max(traceWidth, r * .2);
+        for (Node n : frame.layout().nodes().values()) {
+            double a = nodeAlpha(n);
+            if (a <= 0 || !c.visible(n.x(), n.z(), 8 * c.scale + r)) continue;
+            double x = c.sx(n.x(), n.z()), y = c.sy(n.x(), n.z());
+            double u = c.sx(n.fromX(), n.fromZ()), v = c.sy(n.fromX(), n.fromZ());
+            double dx = x - u, dy = y - v;
+            int count = n.uncertain() ? Math.max(2, (int) (Math.hypot(dx, dy) / (5 * stroke))) : 1;
+            for (int i = 0; i < count; i++) {
+                double start = (double) i / count, end = (i + (n.uncertain() ? .55 : 1)) / count;
+                c.line(u + dx * start, v + dy * start, u + dx * end, v + dy * end, stroke, fade(UNKNOWN, a));
+            }
+        }
+        for (Node n : frame.layout().nodes().values()) {
+            double a = nodeAlpha(n);
+            if (a <= 0 || !c.visible(n.x(), n.z(), r)) continue;
+            double x = c.sx(n.x(), n.z()), y = c.sy(n.x(), n.z());
+            boolean leaf = n.frontier() && settings.layers.contains(FRONTIERS);
+            c.circle(x, y, r, r, fade(0xff10151c, a), false);
+            c.circle(x, y, r, stroke, fade(leaf ? ICE : UNKNOWN, a), n.uncertain());
+            if (a <= .15 || !c.visible(n.x(), n.z(), 0)) continue;
+            c.reserve(x, y, r);
+            if (!mini && Math.hypot(mouseX - x, mouseY - y) <= Math.max(r, 3)) nodeHint(n);
+            boolean vertical = Math.abs(y - c.sy(n.fromX(), n.fromZ())) > Math.abs(x - c.sx(n.fromX(), n.fromZ()));
+            String code = settings.layers.contains(TYPE) && !n.code().equals("?") ? n.code() : "";
+            if (settings.layers.contains(DEPTH)) code = (code + " " + n.depth()).trim();
+            var estimate = leaf && frame.digest() != null ? frame.digest().forward(n.id()) : null;
+            Double side = side(n.id());
+            if (estimate != null) {
+                notes.add(new Note(n.id(), x, y, r, vertical, percent(estimate.probability), ICE));
+            } else if (side != null && side > 0) {
+                c.circle(x, y, r * .4, r, AMBER, false);
+                notes.add(new Note(n.id(), x, y, r, vertical, tr("side", percent(side)), AMBER));
+            }
+            if (!code.isEmpty()) {
+                notes.add(new Note(n.id(), x, y, r, vertical, code, WHITE));
+            }
+        }
+    }
+
+    private void annotate(Note note) {
+        double w = c.width(note.text) + 3;
+        for (double factor : new double[]{1, .82, .68}) {
+            double size = font * factor * (mini ? .85 : 1);
+            int tries = factor < .7 && note.color != WHITE ? 8 : 4;
+            for (int i = note.radius == 0 ? -1 : 0; i < tries; i++) {
+                boolean beside = note.vertical == (i % 4 < 2);
+                int sign = i < 0 ? 0 : (i % 2 == 0 ? 1 : -1);
+                double gap = note.radius + 1 + (i >= 4 ? 18 * size : 0);
+                double x = note.x + (beside ? sign * (gap + w * size / 2) : 0);
+                double y = note.y + (beside ? 0 : sign * (gap + 5.5 * size));
+                var bounds = c.label(note.text, x, y, size, note.color, true, false, false);
+                if (bounds == null) continue;
+                if (i >= 4) {
+                    c.line(note.x + (beside ? sign * note.radius : 0), note.y + (beside ? 0 : sign * note.radius),
+                            note.x + (beside ? sign * gap : 0), note.y + (beside ? 0 : sign * gap),
+                            traceWidth * .65, fade(note.color, .65));
+                }
+                if (!mini && bounds.contains(mouseX, mouseY)) {
+                    Node n = frame.layout().nodes().get(note.id);
+                    if (n != null) nodeHint(n);
+                    else {
+                        hover.clear();
+                        hover.add(run.plan.rooms.get(note.id).name());
+                        breakdown(note.id);
+                    }
+                }
+                return;
+            }
+        }
+    }
+
     private void label(Visible v) {
         Room r = v.room();
         if (alpha.get(r.id()) < .5 || r.depth() < 0) return;
         String depth = settings.layers.contains(DEPTH) ? Integer.toString(r.depth()) : "";
-        String name = settings.layers.contains(TYPE) && v.elevationKnown() ? r.name() : "";
+        String name = settings.layers.contains(TYPE) ? r.name() : "";
         double space = (r.w() - 1) * c.scale;
         if (!name.isEmpty() && (mini || (c.width(name + " " + depth) + 3) * font > space)) name = r.code();
         String value = (name + " " + depth).trim();
@@ -248,12 +363,18 @@ final class MapRenderer {
             double x = c.sx(d.cx(), d.cz()), y = c.sy(d.cx(), d.cz());
             if (a <= .15) continue;
             boolean doorValue = local && settings.layers.contains(DOORS);
-            boolean numeric = doorValue || (exit.frontier() && settings.layers.contains(FRONTIERS));
+            boolean frontierView = settings.layers.contains(FRONTIERS) && frame.policy() == null;
+            boolean numeric = doorValue || (exit.frontier() && frontierView);
             BeliefDigest.Estimate estimate = numeric ? estimate(d) : null;
             Double probability = estimate == null ? null : Double.valueOf(estimate.probability);
             if (doorValue && frame.policy() != null) probability = frame.policy().values().get(d.other(current));
-            if (probability != null && c.visible(d.cx(), d.cz(), 0)) {
-                values.add(new NumberTag(x, y, local, doorValue, probability(probability),
+            Node node = frame.layout().nodes().get(d.child());
+            boolean onNode = node != null && exit.frontier() && settings.layers.contains(FRONTIERS)
+                    && nodeAlpha(node) > .15 && c.visible(node.x(), node.z(), 0);
+            if (!onNode && probability != null && c.visible(d.cx(), d.cz(), 0)
+                    && exit.showNumber(doorValue, frontierView)) {
+                values.add(new NumberTag(x, y, local, doorValue && !frontierView,
+                        frame.policy() == null ? percent(probability) : MapSettings.nativeWeight(probability),
                         truth, d == choice, probability, estimate, d, hidden));
             }
             double distance = Math.hypot(x - mouseX, y - mouseY);
@@ -261,7 +382,8 @@ final class MapRenderer {
                 nearest = distance;
                 hover.clear();
                 hover.add(doorHeading(d, hidden));
-                if (probability != null) describe(doorValue, probability, estimate, truth, d == choice);
+                if (probability != null) describe(doorValue && !(frontierView && exit.frontier()),
+                        probability, estimate, truth, d == choice);
             }
         }
     }
@@ -273,13 +395,12 @@ final class MapRenderer {
     private void describe(boolean doorValue, double value, BeliefDigest.Estimate estimate, boolean truth, boolean predicted) {
         boolean nativeMode = frame.policy() != null;
         String key = nativeMode ? "hover.weight" : doorValue ? "hover.door" : "hover.frontier";
-        String number = String.format(Locale.ROOT, "%.6g", value);
-        if (!nativeMode) number += String.format(Locale.ROOT, " (%.2f%%)", value * 100);
+        String number = nativeMode ? MapSettings.nativeWeight(value) : percent(value);
         hover.add(tr(key, number));
         if (predicted) hover.add(tr("legend.predicted"));
         if (truth) hover.add(tr("legend.truth"));
         if (estimate != null && estimate.standardError != null)
-            hover.add(String.format(Locale.ROOT, "SE  %.5g", estimate.standardError));
+            hover.add("SE  " + percent(estimate.standardError));
         if (estimate != null && estimate.ess != null)
             hover.add(String.format(Locale.ROOT, "ESS / run  %.5g", estimate.ess));
     }

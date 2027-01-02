@@ -57,6 +57,20 @@ public final class EyeInsideSettings {
         EyeInsideRuntime.get().configure();
     }
 
+    public static boolean farSighted() {
+        return "far_sighted".equals(OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT));
+    }
+
+    public static boolean stopAtPortal() {
+        if (Pipeline.current() != Pipeline.EYE_INSIDE) return true;
+        String scope = environmentScopeKey(OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT));
+        JsonElement settings = rootConfig().get(scope);
+        if (settings == null || !settings.isJsonObject()) return true;
+        JsonElement value = settings.getAsJsonObject().get("stop_at_portal");
+        return value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()
+                || value.getAsBoolean();
+    }
+
     public static String environmentScopeKey(String environmentId) {
         return "environment:" + environmentId;
     }
@@ -178,7 +192,7 @@ public final class EyeInsideSettings {
                     return false;
                 }
                 double value = primitive.getAsDouble();
-                if (Double.isNaN(value) || Double.isInfinite(value)) {
+                if (Double.isNaN(value) || Double.isInfinite(value) || ("WIDTH".equals(field.id) && value > 0 && value < 1)) {
                     return false;
                 }
                 if (field.min != null && value < field.min) {

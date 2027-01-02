@@ -93,6 +93,13 @@ final class MapSettings {
         blocks = DEFAULT_BLOCKS;
     }
 
+    void showFrontiers(boolean enabled) {
+        layers.add(Layer.DOORS);
+        if (enabled) layers.add(Layer.FRONTIERS);
+        else layers.remove(Layer.FRONTIERS);
+        save();
+    }
+
     void toggle(Layer layer) {
         if (!layers.remove(layer)) layers.add(layer);
         save();
@@ -110,7 +117,7 @@ final class MapSettings {
                 Math.max(4, Math.min(height - side - 4, y)), side, (double) blocks * side / normal);
     }
 
-    static String probability(double value) {
+    static String nativeWeight(double value) {
         if (value == 0) return "0.00";
         return String.format(Locale.ROOT, value < .005 ? "%.2g" : "%.2f", value);
     }

@@ -31,7 +31,7 @@ public class OptionTracker {
         EYE_SAMPLING_DETAILS("eyeSamplingDetails", false, "Sampling Details", "Show the core and particle counts from the latest completed run, including automatic choices."),
         GROUND_TRUTH("groundTruth", true, "Ground Truth", "Shows the door that leads to the portal room."),
         PREDICTED("predicted", true, "Predicted", "Shows the door predicted by the active model."),
-        ALLOW_WORMHOLES("allowWormholes", false, "Allow Wormholes", "When enabled, a jump to an unobserved non-frontier room is decomposed into consecutive ancestor action frontier steps. When disabled, such rooms are ignored and hints are hidden."),
+        ALLOW_WORMHOLES("allowWormholes", false, "Allow Wormholes", "When you skip rooms, submit the missing entries in order before entering the destination. When disabled, such jumps are ignored and hints are hidden."),
         EYE_INSIDE_CONFIG("eyeInsideConfig", new JsonObject(), "Eye Inside Config", "Configuration for Eye Inside environments and models.");
 
         private static final HashMap<String, Option> strToOption = new HashMap<>();

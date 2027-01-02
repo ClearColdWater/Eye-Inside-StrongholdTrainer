@@ -87,6 +87,7 @@ public class StrongholdPath {
             winConditions.put(current.getClass(), true);
         }
         if (current instanceof StrongholdGenerator.PortalRoom
+                && io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideSettings.stopAtPortal()
                 && !this.finished
                 && !this.winConditions.containsValue(Boolean.FALSE)) {
             this.finished = true;

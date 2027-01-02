@@ -20,6 +20,6 @@ public abstract class MixinInGameHud {
 
     @Inject(method = "render", at = @At("TAIL"))
     private void renderEyeBeliefDetails(MatrixStack matrices, float tickDelta, CallbackInfo ci) {
-        EyeInsideDoorRenderer.renderHud(matrices);
+        if (!MapControls.sightVisible()) EyeInsideDoorRenderer.renderHud(matrices);
     }
 }

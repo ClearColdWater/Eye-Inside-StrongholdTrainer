@@ -28,7 +28,7 @@ import java.util.Set;
 public final class EyeInsideDoorRenderer {
     private static volatile List<String> hudLines = Collections.emptyList();
 
-    public void render(StrongholdPath path, Set<Long> observed, BeliefDigest digest,
+    public void render(StrongholdPath path, Set<Long> entered, BeliefDigest digest,
                        Map<Long, Long> parentByHash, Set<Long> portalBranch) {
         if (Pipeline.current() != Pipeline.EYE_INSIDE) {
             return;
@@ -41,13 +41,13 @@ public final class EyeInsideDoorRenderer {
         }
 
         StructurePiece current = path.getLatest().getCurrentPiece();
-        if (current instanceof StrongholdGenerator.PortalRoom) {
+        if (current instanceof StrongholdGenerator.PortalRoom && EyeInsideSettings.stopAtPortal()) {
             clear();
             return;
         }
         StrongholdTreeAccessor tree = (StrongholdTreeAccessor) path.getStart();
         Long currentHash = tree.getAncestryHash(current);
-        if (currentHash == null || !observed.contains(currentHash)) {
+        if (currentHash == null || !entered.contains(currentHash)) {
             clear();
             return;
         }
@@ -104,6 +104,8 @@ public final class EyeInsideDoorRenderer {
                 continue;
             }
 
+            if (node.type == EntryNode.Type.FORWARDS &&
+                    !io.github.mjtb49.strongholdtrainer.map.MapRun.disclosed(path, neighborHash)) continue;
             BlockBox entrance = node.box;
             BlockBox newBox = new BlockBox(
                     entrance.minX, entrance.minY + yOffset, entrance.minZ,
@@ -171,7 +173,7 @@ public final class EyeInsideDoorRenderer {
         return StrongholdTreeAccessor.childHash(currentHash, node.hiddenSlot);
     }
 
-    // The backend combines real frontier masses within each run. Looking up
+    // The backend computes each door total within a run, including unseen side branches. Looking up
     // the matching estimate retains covariance between doors in its error.
     private static BeliefDigest.Estimate estimate(BeliefDigest digest, EntryNode node,
                                                    long currentHash, long neighborHash) {
@@ -184,7 +186,7 @@ public final class EyeInsideDoorRenderer {
 
     private static String probability(Double value) {
         if (value == null) return "N/A";
-        return String.format(Locale.ROOT, value > 0 && value < 0.005 ? "%.2g" : "%.2f", value);
+        return BeliefDigest.percent(value);
     }
 
     private static String ess(Double value) {

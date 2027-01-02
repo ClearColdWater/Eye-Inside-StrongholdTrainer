@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class EyeInsideSession {
     private static final long ANALYSIS_TIMEOUT_MS = 30000L;
@@ -57,6 +59,23 @@ public final class EyeInsideSession {
         return new Update(backend.request("step", params, ANALYSIS_TIMEOUT_MS));
     }
 
+    public record Event(String kind, long hash) {
+        public JsonObject json() {
+            JsonObject event = new JsonObject();
+            event.addProperty("kind", kind);
+            event.addProperty("hash", Long.toUnsignedString(hash));
+            return event;
+        }
+    }
+
+    public Update events(List<Event> events) throws BackendException {
+        JsonArray batch = new JsonArray();
+        for (Event event : events) batch.add(event.json());
+        JsonObject params = new JsonObject();
+        params.add("events", batch);
+        return new Update(backend.request("step", params, ANALYSIS_TIMEOUT_MS));
+    }
+
     public Update poll() throws BackendException {
         return new Update(backend.request("poll", new JsonObject(), SELECT_TIMEOUT_MS));
     }
@@ -80,12 +99,13 @@ public final class EyeInsideSession {
     }
 
     /** The environment grants visibility independently of the current sampling run. */
-    public enum Disclosure { VISITED, KNOWN, LIBRARY, OBSCURED, HIDDEN }
+    public enum Disclosure { VISITED, KNOWN, LIBRARY, SHORT_CORRIDOR, UNKNOWN_DOOR, UNRESOLVED, DEAD_END, OBSCURED, HIDDEN }
 
     public static final class Update {
         public final boolean running;
         public final BeliefDigest digest;
         public final Map<Long, Disclosure> mapView;
+        public final Set<Long> mapFrontiers;
 
         private Update(JsonObject result) throws BackendException {
             JsonElement active = result.get("running");
@@ -110,6 +130,19 @@ public final class EyeInsideSession {
                 }
             }
             mapView = Map.copyOf(rooms);
+            Set<Long> leaves = new HashSet<>();
+            if (result.has("map_frontiers")) {
+                try {
+                    for (var entry : result.getAsJsonArray("map_frontiers")) {
+                        long id = Long.parseUnsignedLong(entry.getAsString());
+                        if (!rooms.containsKey(id) || rooms.get(id) == Disclosure.VISITED || !leaves.add(id))
+                            throw new IllegalArgumentException("Invalid observation leaf");
+                    }
+                } catch (RuntimeException ex) {
+                    throw new BackendException(BackendError.IO_ERROR, "Invalid map_frontiers", ex);
+                }
+            }
+            mapFrontiers = Set.copyOf(leaves);
         }
     }
 }

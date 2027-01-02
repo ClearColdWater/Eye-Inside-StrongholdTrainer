@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 /** One immutable sampling snapshot, ready to use at any visited room. */
 public final class BeliefDigest {
@@ -25,6 +26,8 @@ public final class BeliefDigest {
 
     private final Map<Long, Estimate> forward;
     private final Map<Long, Estimate> backtrack;
+    // Only internal, unentered observations. A missing key is not a zero estimate.
+    private final Map<Long, Double> sides;
     public final String error;
     public final long runs;
     public final boolean repeated;
@@ -59,6 +62,17 @@ public final class BeliefDigest {
         rounds = Collections.unmodifiableList(particles);
         forward = estimates(digest, "subtree_portal_prob", "standard_error", "door_ess");
         backtrack = estimates(digest, "backtrack_prob", "backtrack_standard_error", "backtrack_ess");
+        Map<Long, Double> remaining = new HashMap<>();
+        if (digest.has("side_branch_prob")) {
+            for (var entry : digest.getAsJsonObject("side_branch_prob").entrySet()) {
+                long id = Long.parseUnsignedLong(entry.getKey());
+                Double side = number(entry.getValue());
+                if (side == null || !forward.containsKey(id) || side > forward.get(id).probability)
+                    throw new IllegalArgumentException("Invalid side branch probability");
+                remaining.put(id, side);
+            }
+        }
+        sides = Map.copyOf(remaining);
     }
 
     public static BeliefDigest fromJson(JsonObject digest) throws BackendException {
@@ -107,6 +121,32 @@ public final class BeliefDigest {
                     number(standardErrors.get(key)), number(effectiveSizes.get(key))));
         }
         return values;
+    }
+
+    public static String percent(double value) {
+        if (value > 0 && value < .0005) return "<0.1%";
+        if (value < 1 - 1e-12 && value >= .9995) return ">99.9%";
+        return String.format(Locale.ROOT, "%.1f%%", value * 100);
+    }
+
+    public record Partition(double leaves, double sides) {}
+
+    public Partition partition(java.util.Set<Long> frontiers) {
+        if (error != null || frontiers.isEmpty()) return null;
+        double leaves = 0, rest = 0;
+        for (long hash : frontiers) {
+            Estimate leaf = forward(hash);
+            if (leaf == null || sides.containsKey(hash)) return null;
+            leaves += leaf.probability;
+        }
+        for (double p : sides.values()) rest += p;
+        // Suppress incomplete or inconsistent snapshots, never rescale the displayed values.
+        if (Math.abs(leaves + rest - 1) > 1e-9) return null;
+        return new Partition(Math.min(1, leaves), Math.min(1, rest));
+    }
+
+    public Double sideBranch(long id) {
+        return error == null ? sides.get(id) : null;
     }
 
     public Estimate forward(long childHash) {

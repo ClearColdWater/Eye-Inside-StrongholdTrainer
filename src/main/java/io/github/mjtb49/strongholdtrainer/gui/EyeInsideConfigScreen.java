@@ -1,19 +1,24 @@
 package io.github.mjtb49.strongholdtrainer.gui;
 
+import static io.github.mjtb49.strongholdtrainer.gui.SettingsText.tr;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideConfigSchema;
 import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideRuntime;
 import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideSettings;
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ScreenTexts;
+import net.minecraft.client.gui.widget.AbstractButtonWidget;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.text.LiteralText;
 import net.minecraft.text.Text;
+import net.minecraft.text.TranslatableText;
+import net.minecraft.text.MutableText;
 import net.minecraft.util.Formatting;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,39 +29,23 @@ import java.util.Map;
 public class EyeInsideConfigScreen extends Screen {
     private static final HashMap<Boolean, Text> ON_OFF_MAP = new HashMap<>();
 
-    private static final class SectionHeader {
-        final String title;
-        final int y;
-
-        SectionHeader(String title, int y) {
-            this.title = title;
-            this.y = y;
-        }
-    }
-
-    private static final class NumericRow {
-        final EyeInsideConfigSchema.Field field;
-        final int y;
-        final TextFieldWidget textField;
-        boolean valid = true;
-
-        NumericRow(EyeInsideConfigSchema.Field field, int y, TextFieldWidget textField) {
-            this.field = field;
-            this.y = y;
-            this.textField = textField;
-        }
-    }
+    private static final int TOP = 32, HEIGHT = 20, STRIDE = HEIGHT + 3;
+    private record Row(String heading, EyeInsideConfigSchema.Field field, AbstractButtonWidget widget) {}
 
     private final Screen parent;
     private final String scopeKey;
     private final EyeInsideConfigSchema schema;
     private final Map<String, JsonElement> workingValues;
-    private final List<SectionHeader> sectionHeaders = new ArrayList<>();
-    private final List<NumericRow> numericRows = new ArrayList<>();
+    private final List<Row> rows = new ArrayList<>();
+    private final Map<String, String> edits = new HashMap<>();
     private ButtonWidget doneButton;
+    private int offset, capacity;
+    private String error = "";
 
     public EyeInsideConfigScreen(Screen parent, String scopeKey, EyeInsideConfigSchema schema) {
-        super(new LiteralText(schema.title + " Settings"));
+        super(new LiteralText(tr("title", scopeKey.startsWith("environment:")
+                ? SettingsText.translated("env." + scopeKey.substring("environment:".length()), schema.title)
+                : schema.title)));
         this.parent = parent;
         this.scopeKey = scopeKey;
         this.schema = schema;
@@ -66,163 +55,136 @@ public class EyeInsideConfigScreen extends Screen {
 
     @Override
     protected void init() {
-        sectionHeaders.clear();
-        numericRows.clear();
-
-        int y = Math.max(32, this.height / 6 - 12);
-        for (EyeInsideConfigSchema.Section section : schema.sections) {
-            if (section.fields.isEmpty()) {
-                continue;
+        rows.clear();
+        setFocused(null);
+        capacity = Math.max(1, (height - 44 - TOP + STRIDE - HEIGHT) / STRIDE);
+        for (var section : schema.sections) {
+            if (!section.fields.isEmpty() && !section.title.isEmpty()) {
+                rows.add(new Row(local("section." + section.id, section.title), null, null));
             }
-            if (section.title != null && !section.title.isEmpty()) {
-                sectionHeaders.add(new SectionHeader(section.title, y + 4));
-                y += 18;
-            }
-            for (EyeInsideConfigSchema.Field field : section.fields) {
-                addFieldWidget(field, y);
-                y += 22;
-            }
+            for (var field : section.fields) rows.add(new Row(null, field, widget(field)));
         }
-
-        int footerY = Math.max(y + 8, this.height - 32);
-        doneButton = new ButtonWidget(this.width / 2 - 155, footerY, 100, 20,
-                ScreenTexts.DONE,
-                button -> saveAndClose());
-        ButtonWidget resetButton = new ButtonWidget(this.width / 2 - 50, footerY, 100, 20,
-                new LiteralText("Reset Defaults"),
-                button -> resetDefaults());
-        ButtonWidget cancelButton = new ButtonWidget(this.width / 2 + 55, footerY, 100, 20,
-                ScreenTexts.CANCEL,
-                button -> MinecraftClient.getInstance().openScreen(this.parent));
-        this.addButton(doneButton);
-        this.addButton(resetButton);
-        this.addButton(cancelButton);
+        int left = width / 2 - 155, footer = height - 29;
+        doneButton = addButton(new ButtonWidget(left, footer, 85, HEIGHT, ScreenTexts.DONE, b -> saveAndClose()));
+        addButton(new ButtonWidget(left + 90, footer, 130, HEIGHT,
+                new LiteralText(tr("defaults")), b -> resetDefaults()));
+        addButton(new ButtonWidget(left + 225, footer, 85, HEIGHT, ScreenTexts.CANCEL, b -> onClose()));
+        scroll(0);
         updateDoneState();
     }
 
-    private void addFieldWidget(EyeInsideConfigSchema.Field field, int y) {
-        switch (field.type) {
-            case BOOLEAN:
-                this.addButton(new ButtonWidget(this.width / 2 - 155, y, 310, 20,
-                        booleanButtonText(field),
-                        button -> {
-                            boolean next = !currentBoolean(field);
-                            workingValues.put(field.id, new JsonPrimitive(next));
-                            button.setMessage(booleanButtonText(field));
-                        },
-                        (button, matrices, mouseX, mouseY) ->
-                                renderFieldTooltip(matrices, field, mouseX, mouseY)));
-                break;
-            case ENUM:
-                this.addButton(new ButtonWidget(this.width / 2 - 155, y, 310, 20,
-                        enumButtonText(field),
-                        button -> {
-                            String nextId = nextEnumOptionId(field);
-                            workingValues.put(field.id, new JsonPrimitive(nextId));
-                            button.setMessage(enumButtonText(field));
-                        },
-                        (button, matrices, mouseX, mouseY) ->
-                                renderFieldTooltip(matrices, field, mouseX, mouseY)));
-                break;
-            case INT:
-            case FLOAT:
-                TextFieldWidget input = new TextFieldWidget(
-                        this.textRenderer, this.width / 2 + 15, y, 140, 20,
-                        new LiteralText(field.label));
+    private String local(String id, String fallback) {
+        return scopeKey.startsWith("environment:") ? SettingsText.translated("env." + id, fallback) : fallback;
+    }
+
+    private String label(EyeInsideConfigSchema.Field field) {
+        return local(field.id, field.label);
+    }
+
+    private AbstractButtonWidget widget(EyeInsideConfigSchema.Field field) {
+        int left = width / 2 - 155;
+        return switch (field.type) {
+            case BOOLEAN -> addButton(new ButtonWidget(left, TOP, 310, HEIGHT, booleanButtonText(field), b -> {
+                workingValues.put(field.id, new JsonPrimitive(!currentBoolean(field)));
+                b.setMessage(booleanButtonText(field));
+            }));
+            case ENUM -> addButton(new ButtonWidget(left, TOP, 310, HEIGHT, enumButtonText(field), b -> {
+                workingValues.put(field.id, new JsonPrimitive(nextEnumOptionId(field)));
+                b.setMessage(enumButtonText(field));
+            }));
+            case INT, FLOAT -> {
+                var input = addButton(new TextFieldWidget(textRenderer, left + 170, TOP, 140, HEIGHT,
+                        new LiteralText(label(field))));
                 input.setMaxLength(32);
-                input.setText(formatValue(field, workingValues.get(field.id)));
-                final NumericRow row = new NumericRow(field, y, input);
+                input.setText(edits.getOrDefault(field.id, formatValue(field, workingValues.get(field.id))));
                 input.setChangedListener(text -> {
-                    validateNumericRow(row, text);
+                    edits.put(field.id, text);
                     updateDoneState();
                 });
-                numericRows.add(row);
-                this.children.add(input);
-                break;
-            default:
-                break;
+                yield input;
+            }
+        };
+    }
+
+    private void scroll(int amount) {
+        offset = Math.max(0, Math.min(offset + amount, rows.size() - capacity));
+        for (int i = 0; i < rows.size(); i++) {
+            var widget = rows.get(i).widget;
+            if (widget == null) continue;
+            widget.y = TOP + (i - offset) * STRIDE;
+            widget.visible = i >= offset && i < offset + capacity;
+            if (widget instanceof TextFieldWidget input) {
+                input.setVisible(widget.visible);
+                if (!widget.visible) input.setSelected(false);
+            }
         }
     }
 
-    private void validateNumericRow(NumericRow row, String text) {
-        String trimmed = text == null ? "" : text.trim();
-        if (trimmed.isEmpty()) {
-            row.valid = false;
-            row.textField.setEditableColor(0xFF5555);
-            return;
+    @Override
+    public boolean mouseScrolled(double x, double y, double amount) {
+        if (rows.size() <= capacity || amount == 0) return false;
+        scroll(amount > 0 ? -1 : 1);
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (key == GLFW.GLFW_KEY_PAGE_UP || key == GLFW.GLFW_KEY_PAGE_DOWN) {
+            scroll((key == GLFW.GLFW_KEY_PAGE_UP ? -1 : 1) * Math.max(1, capacity - 1));
+            return true;
         }
+        return super.keyPressed(key, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseClicked(double x, double y, int button) {
+        for (Row row : rows) {
+            if (row.widget instanceof TextFieldWidget input && !input.isMouseOver(x, y)) input.setSelected(false);
+        }
+        return super.mouseClicked(x, y, button);
+    }
+
+    private JsonPrimitive number(EyeInsideConfigSchema.Field field, String text) {
         try {
-            if (row.field.type == EyeInsideConfigSchema.FieldType.INT) {
-                long value = Long.parseLong(trimmed);
-                if (row.field.min != null && value < row.field.min.longValue()) {
-                    row.valid = false;
-                    row.textField.setEditableColor(0xFF5555);
-                    return;
-                }
-                if (row.field.max != null && value > row.field.max.longValue()) {
-                    row.valid = false;
-                    row.textField.setEditableColor(0xFF5555);
-                    return;
-                }
-                row.valid = true;
-                row.textField.setEditableColor(0xE0E0E0);
-                workingValues.put(row.field.id, new JsonPrimitive(value));
-            } else {
-                double value = Double.parseDouble(trimmed);
-                if (Double.isNaN(value) || Double.isInfinite(value)) {
-                    row.valid = false;
-                    row.textField.setEditableColor(0xFF5555);
-                    return;
-                }
-                if (row.field.min != null && value < row.field.min) {
-                    row.valid = false;
-                    row.textField.setEditableColor(0xFF5555);
-                    return;
-                }
-                if (row.field.max != null && value > row.field.max) {
-                    row.valid = false;
-                    row.textField.setEditableColor(0xFF5555);
-                    return;
-                }
-                row.valid = true;
-                row.textField.setEditableColor(0xE0E0E0);
-                workingValues.put(row.field.id, new JsonPrimitive(value));
+            if (field.type == EyeInsideConfigSchema.FieldType.INT) {
+                long v = Long.parseLong(text.trim());
+                if ((field.min != null && v < field.min.longValue())
+                        || (field.max != null && v > field.max.longValue())) return null;
+                return new JsonPrimitive(v);
             }
-        } catch (NumberFormatException e) {
-            row.valid = false;
-            row.textField.setEditableColor(0xFF5555);
+            double v = Double.parseDouble(text.trim());
+            if (!Double.isFinite(v) || ("WIDTH".equals(field.id) && v > 0 && v < 1)
+                    || (field.min != null && v < field.min) || (field.max != null && v > field.max)) return null;
+            return new JsonPrimitive(v);
+        } catch (NumberFormatException ignored) {
+            return null;
         }
     }
 
     private void updateDoneState() {
-        if (doneButton == null) {
-            return;
+        error = "";
+        for (Row row : rows) {
+            if (!(row.widget instanceof TextFieldWidget input)) continue;
+            var value = number(row.field, input.getText());
+            input.setEditableColor(value == null ? 0xFF5555 : 0xE0E0E0);
+            if (value != null) workingValues.put(row.field.id, value);
+            else if (error.isEmpty()) error = tr("check", label(row.field));
         }
-        for (NumericRow row : numericRows) {
-            if (!row.valid) {
-                doneButton.active = false;
-                return;
-            }
-        }
-        doneButton.active = true;
+        doneButton.active = error.isEmpty();
     }
 
     private void resetDefaults() {
-        for (EyeInsideConfigSchema.Field field : schema.allFields()) {
-            workingValues.put(field.id, field.defaultValue);
-        }
-        this.init(MinecraftClient.getInstance(), this.width, this.height);
+        edits.clear();
+        for (var field : schema.allFields()) workingValues.put(field.id, field.defaultValue);
+        init(client, width, height);
     }
 
     private void saveAndClose() {
-        for (NumericRow row : numericRows) {
-            if (!row.valid) {
-                return;
-            }
-        }
+        if (!doneButton.active) return;
         EyeInsideSettings.saveValues(scopeKey, schema, workingValues);
-        EyeInsideRuntime.get().configure();
-        MinecraftClient.getInstance().openScreen(this.parent);
+        if (scopeKey.startsWith("environment:")) EyeInsideRuntime.get().applyEnvironment();
+        else EyeInsideRuntime.get().configure();
+        onClose();
     }
 
     private boolean currentBoolean(EyeInsideConfigSchema.Field field) {
@@ -233,7 +195,7 @@ public class EyeInsideConfigScreen extends Screen {
     }
 
     private Text booleanButtonText(EyeInsideConfigSchema.Field field) {
-        return new LiteralText(field.label + ": ")
+        return new LiteralText(label(field) + ": ")
                 .append(ON_OFF_MAP.get(currentBoolean(field)));
     }
 
@@ -253,7 +215,7 @@ public class EyeInsideConfigScreen extends Screen {
                 break;
             }
         }
-        return new LiteralText(field.label + ": ")
+        return new LiteralText(label(field) + ": ")
                 .append(new LiteralText(optionLabel).formatted(Formatting.GRAY));
     }
 
@@ -280,52 +242,54 @@ public class EyeInsideConfigScreen extends Screen {
         return Double.toString(target.getAsDouble());
     }
 
-    private void renderFieldTooltip(MatrixStack matrices,
-                                    EyeInsideConfigSchema.Field field,
-                                    int mouseX, int mouseY) {
-        if (field.tooltip == null || field.tooltip.isEmpty()) {
-            return;
-        }
-        this.renderTooltip(matrices,
-                textRenderer.wrapLines(new LiteralText(field.tooltip), 220),
-                mouseX, mouseY);
-    }
-
     @Override
     public void tick() {
-        for (NumericRow row : numericRows) {
-            row.textField.tick();
+        for (Row row : rows) {
+            if (row.widget instanceof TextFieldWidget input && input.visible) input.tick();
         }
     }
 
     @Override
     public void render(MatrixStack matrices, int mouseX, int mouseY, float delta) {
-        this.renderBackground(matrices);
-        this.drawCenteredText(matrices, this.textRenderer, this.title, this.width / 2, 12, -1);
-        for (SectionHeader header : sectionHeaders) {
-            this.drawCenteredText(matrices, this.textRenderer,
-                    new LiteralText(header.title).formatted(Formatting.GOLD),
-                    this.width / 2, header.y, -1);
-        }
-        NumericRow hoveredRow = null;
-        for (NumericRow row : numericRows) {
-            this.drawStringWithShadow(matrices, this.textRenderer,
-                    fieldLabelWithBounds(row.field),
-                    this.width / 2 - 155, row.y + 6, 0xFFFFFF);
-            row.textField.render(matrices, mouseX, mouseY, delta);
-            if (mouseX >= this.width / 2 - 155 && mouseX <= this.width / 2 + 155
-                    && mouseY >= row.y && mouseY <= row.y + 20) {
-                hoveredRow = row;
+        renderBackground(matrices);
+        drawCenteredText(matrices, textRenderer, title, width / 2, 12, -1);
+        int left = width / 2 - 155;
+        MutableText hint = null;
+        for (int i = offset; i < Math.min(rows.size(), offset + capacity); i++) {
+            Row row = rows.get(i);
+            int y = TOP + (i - offset) * STRIDE;
+            if (row.heading != null) {
+                drawCenteredText(matrices, textRenderer, new LiteralText(row.heading), width / 2, y + 6, 0xFFAA00);
+                continue;
+            }
+            if (row.widget instanceof TextFieldWidget) {
+                String label = label(row.field);
+                int indent = row.field.advanced ? textRenderer.getWidth("* ") : 0;
+                if (indent > 0) drawStringWithShadow(matrices, textRenderer, "*", left, y + 6, 0xFFAA00);
+                if (textRenderer.getWidth(label) > 165 - indent)
+                    label = textRenderer.trimToWidth(label, 155 - indent) + "...";
+                drawStringWithShadow(matrices, textRenderer, label, left + indent, y + 6, 0xFFFFFF);
+            }
+            if (mouseX >= left && mouseX < left + 310 && mouseY >= y && mouseY < y + HEIGHT) {
+                hint = new LiteralText("");
+                if (row.field.advanced) SettingsText.advanced(hint);
+                hint.append(label(row.field)).append("\n").append(local(row.field.id + ".tip", row.field.tooltip));
             }
         }
-        super.render(matrices, mouseX, mouseY, delta);
-        if (hoveredRow != null) {
-            renderFieldTooltip(matrices, hoveredRow.field, mouseX, mouseY);
+        if (rows.size() > capacity) {
+            int track = height - 44 - TOP;
+            int thumb = Math.max(8, track * capacity / rows.size());
+            int y = TOP + offset * (track - thumb) / (rows.size() - capacity);
+            fill(matrices, left + 312, TOP, left + 315, TOP + track, 0xAA000000);
+            fill(matrices, left + 312, y, left + 315, y + thumb, 0xFFBBBBBB);
         }
-    }
-
-    private static String fieldLabelWithBounds(EyeInsideConfigSchema.Field field) {
-        return field.label;
+        if (!error.isEmpty()) drawCenteredText(matrices, textRenderer,
+                new LiteralText(error), width / 2, height - 41, 0xFF7777);
+        super.render(matrices, mouseX, mouseY, delta);
+        if (hint != null) {
+            int room = Math.max(width - mouseX - 18, mouseX - 22);
+            renderTooltip(matrices, textRenderer.wrapLines(hint, Math.min(220, room)), mouseX, mouseY);
+        }
     }
 
     @Override
@@ -334,7 +298,7 @@ public class EyeInsideConfigScreen extends Screen {
     }
 
     static {
-        ON_OFF_MAP.put(false, new LiteralText("OFF").formatted(Formatting.RED));
-        ON_OFF_MAP.put(true, new LiteralText("ON").formatted(Formatting.GREEN));
+        ON_OFF_MAP.put(false, new TranslatableText("options.off").formatted(Formatting.RED));
+        ON_OFF_MAP.put(true, new TranslatableText("options.on").formatted(Formatting.GREEN));
     }
 }

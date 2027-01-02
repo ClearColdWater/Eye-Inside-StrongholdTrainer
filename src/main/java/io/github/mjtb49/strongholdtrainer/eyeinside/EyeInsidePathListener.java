@@ -3,6 +3,7 @@ package io.github.mjtb49.strongholdtrainer.eyeinside;
 import io.github.mjtb49.strongholdtrainer.api.StartAccessor;
 import io.github.mjtb49.strongholdtrainer.api.StrongholdTreeAccessor;
 import io.github.mjtb49.strongholdtrainer.map.MapRun;
+import io.github.mjtb49.strongholdtrainer.eyeinside.EyeInsideSession.Event;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPath;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPathEntry;
 import io.github.mjtb49.strongholdtrainer.path.StrongholdPathListener;
@@ -28,7 +29,8 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
     private static final long ROOT_HASH = 42L;
 
     private final EyeInsideDoorRenderer renderer = new EyeInsideDoorRenderer();
-    private final Set<Long> observed = new HashSet<>();
+    // Only acknowledged ENTER events plus the root. Remote observations live in the map snapshot.
+    private final Set<Long> entered = new HashSet<>();
     private final Set<Long> portalBranch = new HashSet<>();
     private final Map<Long, Long> parentByHash = new HashMap<>();
 
@@ -59,7 +61,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         this.requestInFlight = false;
         this.failed = false;
         this.failureChatSent = false;
-        this.observed.clear();
+        this.entered.clear();
         this.parentByHash.clear();
         this.portalBranch.clear();
         buildTreeMaps();
@@ -81,7 +83,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         }
         pathGeneration++;
         if (Pipeline.current() == Pipeline.EYE_INSIDE) renderer.clear();
-        observed.clear();
+        entered.clear();
         parentByHash.clear();
         portalBranch.clear();
         beliefDigest = null;
@@ -134,7 +136,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
             renderer.clear();
             return;
         }
-        if (path.getLatest().getCurrentPiece() instanceof StrongholdGenerator.PortalRoom) {
+        if (EyeInsideSettings.stopAtPortal() && path.getLatest().getCurrentPiece() instanceof StrongholdGenerator.PortalRoom) {
             finish();
             return;
         }
@@ -175,7 +177,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         syncedSessionGeneration = runtime.getSessionGeneration();
         pathGeneration++;
         processedHistorySize = 0;
-        observed.clear();
+        entered.clear();
         beliefDigest = null;
         renderer.clear();
         initialized = false;
@@ -184,6 +186,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         failed = false;
         failureChatSent = false;
 
+        MapRun.observe(path, Map.of(), Set.of(), null);
         if (historyReachedPortal()) {
             finish();
             processedHistorySize = path.getHistory().size();
@@ -205,8 +208,8 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
             }
             beginInFlight = false;
             initialized = true;
-            observed.add(ROOT_HASH);
-            MapRun.observe(path, update.mapView);
+            entered.add(ROOT_HASH);
+            MapRun.observe(path, update.mapView, update.mapFrontiers, null);
             processHistory();
         }
     }
@@ -225,73 +228,49 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         }
     }
 
+    public synchronized void checkDoors(net.minecraft.server.world.ServerWorld world) {
+        if (path != null && !completed && MapRun.changes(path, world) && initialized && !outside
+                && EyeInsideSettings.farSighted()) processHistory();
+    }
+
     private void processHistory() {
         if (path == null || requestInFlight || failed || completed || path.isFinished()
                 || Pipeline.current() != Pipeline.EYE_INSIDE) {
             return;
         }
 
-        List<StrongholdPathEntry> history = path.getHistory();
-        Set<Long> knownObserved = new HashSet<>(observed);
-        List<Long> batch = new ArrayList<>();
-        int batchEnd = processedHistorySize;
-        int index = processedHistorySize;
-
-        while (index < history.size()) {
-            StrongholdPathEntry entry = history.get(index);
-            if (entry.getCurrentPiece() instanceof StrongholdGenerator.PortalRoom) {
-                finish();
-                processedHistorySize = history.size();
-                return;
-            }
-            Long hash = hashOf(entry.getCurrentPiece());
-            if (hash == null) {
-                LOGGER.warn("Eye Inside room has no ancestry hash; hiding hints");
-                renderer.clear();
-                processedHistorySize = index + 1;
-                index++;
+        List<Event> history = MapRun.history(path);
+        Set<Long> enteredThroughBatch = new HashSet<>(entered);
+        List<Event> batch = new ArrayList<>();
+        boolean far = EyeInsideSettings.farSighted();
+        for (int index = processedHistorySize; index < history.size(); index++) {
+            Event event = history.get(index);
+            long hash = event.hash();
+            if (!event.kind().equals("ENTER")) {
+                if (far && enteredThroughBatch.contains(MapRun.parentOfDoor(path,hash)) &&
+                        (!event.kind().equals("BREAK_HIDDEN_WALL") || !enteredThroughBatch.contains(hash)))
+                    batch.add(event);
                 continue;
             }
-
-            if (knownObserved.contains(hash)) {
-                processedHistorySize = index + 1;
-                index++;
-                continue;
-            }
-
-            if (isFrontier(hash, knownObserved)) {
-                batch.add(hash);
-                knownObserved.add(hash);
-                batchEnd = index + 1;
-                index++;
-                continue;
-            }
-
-            if (OptionTracker.getBoolean(OptionTracker.Option.ALLOW_WORMHOLES)) {
+            if (enteredThroughBatch.contains(hash)) continue;
+            if (hasEnteredParent(hash, enteredThroughBatch)) {
+                batch.add(event);
+                enteredThroughBatch.add(hash);
+            } else if (OptionTracker.getBoolean(OptionTracker.Option.ALLOW_WORMHOLES)) {
                 List<Long> chain = new ArrayList<>();
                 Long cursor = hash;
-                while (cursor != null && !knownObserved.contains(cursor)) {
+                while (cursor != null && !enteredThroughBatch.contains(cursor)) {
                     chain.add(cursor);
                     cursor = parentByHash.get(cursor);
                 }
                 Collections.reverse(chain);
-                batch.addAll(chain);
-                knownObserved.addAll(chain);
-                batchEnd = index + 1;
-                index++;
-                continue;
+                for (long id : chain) batch.add(new Event("ENTER", id));
+                enteredThroughBatch.addAll(chain);
             }
-
-            if (batch.isEmpty()) {
-                processedHistorySize = index + 1;
-                index++;
-                continue;
-            }
-            break;
         }
-
         if (batch.isEmpty()) {
-            renderer.render(path, observed, beliefDigest, parentByHash, portalBranch);
+            processedHistorySize = history.size();
+            renderer.render(path, entered, beliefDigest, parentByHash, portalBranch);
             return;
         }
 
@@ -299,20 +278,20 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         beliefDigest = null;
         renderer.clear();
         long generation = pathGeneration;
-        final int end = batchEnd;
-        EyeInsideRuntime.get().step(batch,
+        final int end = history.size();
+        EyeInsideRuntime.get().events(batch,
                 update -> onStepSuccess(generation, batch, end, update),
                 error -> onStepFailure(generation, end, error));
     }
 
-    private void onStepSuccess(long generation, List<Long> batch, int end, EyeInsideSession.Update update) {
+    private void onStepSuccess(long generation, List<Event> batch, int end, EyeInsideSession.Update update) {
         synchronized (this) {
             if (path == null || generation != pathGeneration) {
                 return;
             }
             requestInFlight = false;
-            observed.addAll(batch);
-            MapRun.observe(path, update.mapView);
+            for (Event event : batch) if (event.kind().equals("ENTER")) entered.add(event.hash());
+            MapRun.observe(path, update.mapView, update.mapFrontiers, batch);
             processedHistorySize = end;
             processHistory();
         }
@@ -328,7 +307,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
                 && java.util.Objects.equals(digest.error, beliefDigest.error)))) return;
         beliefDigest = digest;
         MapRun.sample(path, token, digest);
-        renderer.render(path, observed, digest, parentByHash, portalBranch);
+        renderer.render(path, entered, digest, parentByHash, portalBranch);
     }
 
     private void onStepFailure(long generation, int end, BackendException error) {
@@ -350,6 +329,7 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         if (path == null) {
             return false;
         }
+        if (!EyeInsideSettings.stopAtPortal()) return false;
         if (path.isFinished()) {
             return true;
         }
@@ -361,16 +341,9 @@ public final class EyeInsidePathListener implements StrongholdPathListener {
         return false;
     }
 
-    private boolean isFrontier(long hash, Set<Long> knownObserved) {
+    private boolean hasEnteredParent(long hash, Set<Long> enteredThroughBatch) {
         Long parent = parentByHash.get(hash);
-        return parent != null && knownObserved.contains(parent) && !knownObserved.contains(hash);
-    }
-
-    private Long hashOf(StructurePiece piece) {
-        if (path == null || path.getStart() == null || piece == null) {
-            return null;
-        }
-        return ((StrongholdTreeAccessor) path.getStart()).getAncestryHash(piece);
+        return parent != null && enteredThroughBatch.contains(parent);
     }
 
     private void buildTreeMaps() {

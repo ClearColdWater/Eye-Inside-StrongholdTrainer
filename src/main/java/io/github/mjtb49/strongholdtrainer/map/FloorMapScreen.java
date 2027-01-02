@@ -1,5 +1,7 @@
 package io.github.mjtb49.strongholdtrainer.map;
 
+import io.github.mjtb49.strongholdtrainer.eyeinside.BeliefDigest;
+import io.github.mjtb49.strongholdtrainer.eyeinside.Pipeline;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.text.LiteralText;
@@ -16,7 +18,7 @@ final class FloorMapScreen extends MapScreen {
     private MapRun run;
     private boolean follow = true, slice, fit = true, dragging;
     private int initialMouseX = -1, initialMouseY = -1;
-    private boolean hovered;
+    private boolean hovered, tabs;
     private double x, z, zoom = 1, downX, downY;
     private long lastClick;
     private int level;
@@ -79,6 +81,16 @@ final class FloorMapScreen extends MapScreen {
         button(width - (compact ? 49 : 54), 4, compact ? 45 : 50, new LiteralText(tr("close")),
                 tr("close.tip", MapControls.OPEN.getBoundKeyLocalizedText().getString()), this::onClose);
         if (panel == Panel.LAYERS) layers(height - 2 * BAR);
+        tabs = width >= 530 && run.mode != Mode.FULL && Pipeline.current() == Pipeline.EYE_INSIDE;
+        if (tabs) {
+            int left = (width + 118 - 150) / 2;
+            boolean frontiers = settings.layers.contains(MapSettings.Layer.FRONTIERS);
+            boolean doors = settings.layers.contains(MapSettings.Layer.DOORS);
+            button(left, 4, 84, new LiteralText(tr("tab.frontiers")), tr("layer.frontiers.tip"),
+                    () -> selectNumbers(true)).active = !frontiers;
+            button(left + 85, 4, 65, new LiteralText(tr("tab.exits")), tr("layer.doors.tip"),
+                    () -> selectNumbers(false)).active = frontiers || !doors;
+        }
 
         int y = height - 24;
         button(5, y, 20, new LiteralText("-"), tr("lower.tip"), () -> adjust(-1));
@@ -92,6 +104,11 @@ final class FloorMapScreen extends MapScreen {
             rebuild();
         });
         button(width - 55, y, 50, new LiteralText(tr("fit")), tr("fit.tip"), () -> fit = true);
+    }
+
+    private void selectNumbers(boolean frontiers) {
+        settings.showFrontiers(frontiers);
+        rebuild();
     }
 
     private void adjust(int delta) {
@@ -136,10 +153,40 @@ final class FloorMapScreen extends MapScreen {
         drawCenteredString(matrices, textRenderer, "Y " + level, 48, height - 18, 0xffcceef3);
         String info = run.mode == Mode.FULL
                 ? tr("summary", layout.rooms().size(), run.plan.portalPath.size() - 1) : tr("navigation");
-        if (textRenderer.getWidth(info) < width - 386)
+        if (!tabs && textRenderer.getWidth(info) < width - 386)
             drawCenteredString(matrices, textRenderer, info, (width + 118) / 2, 10, 0xffcceef3);
         String hint = tr("legend.hint");
-        if (textRenderer.getWidth(hint) < width - 326)
+        if (frame.digest() != null && run.mode != Mode.FOG && settings.layers.contains(MapSettings.Layer.FRONTIERS)) {
+            var totals = frame.digest().partition(frame.frontiers());
+            if (totals != null) {
+                String a = tr("summary.frontiers", frame.frontiers().size(), BeliefDigest.percent(totals.leaves()));
+                String b = tr("summary.sides", BeliefDigest.percent(totals.sides()));
+                int span = textRenderer.getWidth(a) + 12 + textRenderer.getWidth(b);
+                if (span < width - 326) {
+                    int left = (width + 200 - span) / 2;
+                    drawStringWithShadow(matrices, textRenderer, a, left, height - 18, MapRenderer.ICE);
+                    drawStringWithShadow(matrices, textRenderer, b, left + textRenderer.getWidth(a) + 12,
+                            height - 18, MapRenderer.AMBER);
+                    hint = "";
+                }
+            }
+        }
+        if (frame.digest() != null && !settings.layers.contains(MapSettings.Layer.FRONTIERS)
+                && settings.layers.contains(MapSettings.Layer.DOORS)) {
+            int count = 0;
+            double total = 0;
+            for (Exit exit : layout.doors()) {
+                Door d = exit.door();
+                if (!d.touches(frame.current())) continue;
+                var value = d.child() == frame.current() ? frame.digest().backtrack(d.child())
+                        : frame.digest().forward(d.child());
+                if (value == null) { count = 0; break; }
+                count++;
+                total += value.probability;
+            }
+            if (count > 0) hint = tr("summary.exits", count, BeliefDigest.percent(total));
+        }
+        if (!hint.isEmpty() && textRenderer.getWidth(hint) < width - 326)
             drawCenteredString(matrices, textRenderer, hint, (width + 200) / 2, height - 18, 0xffcceef3);
         super.render(matrices, mx, my, delta);
         if (initialMouseX == -1) {

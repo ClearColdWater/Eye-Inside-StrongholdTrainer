@@ -1,5 +1,7 @@
 package io.github.mjtb49.strongholdtrainer.gui;
 
+import static io.github.mjtb49.strongholdtrainer.gui.SettingsText.tr;
+
 import com.google.gson.JsonPrimitive;
 import io.github.mjtb49.strongholdtrainer.StrongholdTrainer;
 import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
@@ -20,6 +22,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.text.LiteralText;
 import net.minecraft.text.Text;
+import net.minecraft.text.TranslatableText;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Util;
 
@@ -75,7 +78,7 @@ public class STOptionsScreen extends Screen {
         selectedModel = OptionTracker.getString(OptionTracker.Option.MODEL);
 
         pipelineButton = new ButtonWidget(this.width / 2 - 155, pipelineY, 310, 20,
-                new LiteralText("ML Pipeline: " + Pipeline.current().displayName),
+                new LiteralText(tr("pipeline") + Pipeline.current().displayName),
                 button -> {
                     Pipeline next = Pipeline.current().next();
                     OptionTracker.setOption(OptionTracker.Option.PIPELINE,
@@ -86,10 +89,10 @@ public class STOptionsScreen extends Screen {
                 },
                 (button, matrices, mouseX, mouseY) -> {
                     String text = StrongholdTrainer.ML_DISABLED
-                            ? "Native models are unavailable on this system. Eye Belief, timing and route statistics remain available."
+                            ? StrongholdTrainer.nativeStatus() + tr("native.fallback")
                             : Pipeline.current() == Pipeline.NATIVE
-                            ? "Use StrongholdTrainer's built-in models."
-                            : "Use the Eye Inside Python backend.";
+                            ? tr("native.tip")
+                            : tr("python.tip");
                     this.renderTooltip(matrices,
                             textRenderer.wrapLines(new LiteralText(text), 256),
                             mouseX, mouseY);
@@ -99,22 +102,22 @@ public class STOptionsScreen extends Screen {
 
         EyeInsideRuntime runtime = EyeInsideRuntime.get();
         retryButton = addButton(new ButtonWidget(width / 2 - 155, installationY, 75, 20,
-                new LiteralText("Retry"), button -> runtime.restart(false),
+                new LiteralText(tr("retry")), button -> runtime.restart(false),
                 (button, matrices, mouseX, mouseY) -> renderEyeInsideTooltip(matrices, mouseX, mouseY)));
         repairButton = addButton(new ButtonWidget(width / 2 - 75, installationY, 150, 20,
-                new LiteralText("Repair Installation"), button -> runtime.restart(true),
+                new LiteralText(tr("repair")), button -> runtime.restart(true),
                 (button, matrices, mouseX, mouseY) -> renderTooltip(matrices,
                         textRenderer.wrapLines(new LiteralText(bundled
-                                ? "Reinstall the runtime and bundled cores from this JAR. Keep your settings and custom cores."
-                                : "This development JAR has no bundled runtime."), 220), mouseX, mouseY)));
+                                ? tr("repair.tip")
+                                : tr("repair.dev")), 220), mouseX, mouseY)));
         addButton(new ButtonWidget(width / 2 + 80, installationY, 75, 20,
-                new LiteralText("Open Logs"), button -> openLogs(),
+                new LiteralText(tr("logs")), button -> openLogs(),
                 (button, matrices, mouseX, mouseY) -> renderTooltip(matrices,
                         textRenderer.wrapLines(new LiteralText(runtime.getRoot().resolve("logs").toString()), 220),
                         mouseX, mouseY)));
 
         nativeModelButton = new ButtonWidget(this.width / 2 - 155, modelY, 310, 20,
-                new LiteralText("Loaded Model: " + selectedModel),
+                new LiteralText(tr("native.model") + selectedModel),
                 buttonWidget -> {
                     List<String> ids = StrongholdMachineLearning.MODEL_REGISTRY.getRegisteredIdentifiers();
                     int index = ids.indexOf(selectedModel);
@@ -130,25 +133,25 @@ public class STOptionsScreen extends Screen {
                     if (client != null && client.getServer() != null) {
                         ((MinecraftServerAccessor) client.getServer()).refreshRooms();
                     }
-                    buttonWidget.setMessage(new LiteralText("Loaded Model: " + selectedModel));
+                    buttonWidget.setMessage(new LiteralText(tr("native.model") + selectedModel));
                 },
                 (button, matrices, mouseX, mouseY) -> {
                     StrongholdModel model =
                             StrongholdMachineLearning.MODEL_REGISTRY.getModel(selectedModel);
                     this.renderTooltip(matrices,
-                            textRenderer.wrapLines(new LiteralText(OptionTracker.Option.MODEL.tooltip)
-                                    .append(new LiteralText("\n" + selectedModel + " by: "
+                            textRenderer.wrapLines(new LiteralText(SettingsText.tooltip(OptionTracker.Option.MODEL))
+                                    .append(new LiteralText("\n" + selectedModel + tr("by")
                                             + model.getCreator()).formatted(Formatting.GOLD)), 256),
                             mouseX, mouseY);
                 });
         this.addButton(nativeModelButton);
 
         eyeInsideEnvironmentButton = new ButtonWidget(this.width / 2 - 155, modelY, 150, 20,
-                new LiteralText("Environment: "), button -> cycleEnvironment(),
+                new LiteralText(tr("environment")), button -> cycleEnvironment(),
                 (button, matrices, mouseX, mouseY) ->
                         renderEyeInsideTooltip(matrices, mouseX, mouseY));
         eyeInsideModelButton = new ButtonWidget(this.width / 2 + 5, modelY, 150, 20,
-                new LiteralText("Model: "), button -> cycleEyeBeliefModel(),
+                new LiteralText(tr("model")), button -> cycleEyeBeliefModel(),
                 (button, matrices, mouseX, mouseY) ->
                         renderEyeInsideTooltip(matrices, mouseX, mouseY));
         this.addButton(eyeInsideEnvironmentButton);
@@ -156,14 +159,14 @@ public class STOptionsScreen extends Screen {
 
         eyeInsideEnvironmentSettingsButton = new ButtonWidget(
                 this.width / 2 - 155, settingsY, 150, 20,
-                new LiteralText("Environment Settings..."),
+                new LiteralText(tr("environment.button")),
                 button -> openEnvironmentSettings(),
                 (button, matrices, mouseX, mouseY) ->
                         renderEnvironmentSettingsTooltip(matrices, mouseX, mouseY));
         eyeInsideEnvironmentSettingsButton.active = false;
         eyeInsideModelSettingsButton = new ButtonWidget(
                 this.width / 2 + 5, settingsY, 150, 20,
-                new LiteralText("Model Settings..."),
+                new LiteralText(tr("model.button")),
                 button -> openModelSettings(),
                 (button, matrices, mouseX, mouseY) ->
                         renderModelSettingsTooltip(matrices, mouseX, mouseY));
@@ -172,26 +175,26 @@ public class STOptionsScreen extends Screen {
         this.addButton(eyeInsideModelSettingsButton);
 
         hintsButton = new ButtonWidget(this.width / 2 - 155, hintsY, 150, 20,
-                new LiteralText("Hints: ")
+                new LiteralText(tr("hints"))
                         .append(ON_OFF_MAP.get(OptionTracker.getBoolean(OptionTracker.Option.HINTS))),
                 buttonWidget -> {
                     OptionTracker.setOption(OptionTracker.Option.HINTS,
                             new JsonPrimitive(!OptionTracker.getBoolean(OptionTracker.Option.HINTS)));
                     OptionTracker.writeOptions();
-                    buttonWidget.setMessage(new LiteralText("Hints: ")
+                    buttonWidget.setMessage(new LiteralText(tr("hints"))
                             .append(ON_OFF_MAP.get(OptionTracker.getBoolean(OptionTracker.Option.HINTS))));
                     refreshRooms();
                 },
                 (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
-                        textRenderer.wrapLines(new LiteralText(OptionTracker.Option.HINTS.tooltip), 128),
+                        textRenderer.wrapLines(new LiteralText(SettingsText.tooltip(OptionTracker.Option.HINTS)), 128),
                         mouseX, mouseY));
         hintsSettingsButton = new ButtonWidget(this.width / 2 + 5, hintsY, 150, 20,
-                new LiteralText("Hints Settings..."),
+                new LiteralText(tr("hints.button")),
                 button -> MinecraftClient.getInstance().openScreen(
-                        new HintsSettingsScreen(new LiteralText("Hints Settings"), this)),
+                        new HintsSettingsScreen(new LiteralText(tr("hints.title")), this)),
                 (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
                         textRenderer.wrapLines(new LiteralText(
-                                "Configure the map, player trace, door labels and route hints."), 128),
+                                tr("hints.tip")), 128),
                         mouseX, mouseY));
         this.addButton(hintsButton);
         this.addButton(hintsSettingsButton);
@@ -203,25 +206,25 @@ public class STOptionsScreen extends Screen {
                     y += row ? 0 : step,
                     150,
                     20,
-                    new LiteralText(option.label + ": ")
+                    new LiteralText(SettingsText.label(option) + ": ")
                             .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))),
                     buttonWidget -> {
                         OptionTracker.setOption(option,
                                 new JsonPrimitive(!OptionTracker.getBoolean(option)));
                         OptionTracker.writeOptions();
-                        buttonWidget.setMessage(new LiteralText(option.label + ": ")
+                        buttonWidget.setMessage(new LiteralText(SettingsText.label(option) + ": ")
                                 .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))));
                         refreshRooms();
                     },
                     (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
-                            textRenderer.wrapLines(new LiteralText(option.tooltip), 128),
+                            textRenderer.wrapLines(new LiteralText(SettingsText.tooltip(option)), 128),
                             mouseX, mouseY));
             this.addButton(widget);
             row = !row;
         }
 
         resetRunButton = new ButtonWidget(this.width / 2 - 155, resetY, 230, 20,
-                new LiteralText("Reset Run to Stronghold Entrance"),
+                new LiteralText(tr("reset")),
                 buttonWidget -> {
                     if (client != null && client.getServer() != null) {
                         client.getServer().execute(() ->
@@ -231,8 +234,8 @@ public class STOptionsScreen extends Screen {
                 },
                 (button, matrices, mouseX, mouseY) -> {
                     String text = canResetRun()
-                            ? "Teleport back to the current stronghold's starter staircase and restart the run."
-                            : "Only available while inside a stronghold with a valid start room.";
+                            ? tr("reset.tip")
+                            : tr("reset.unavailable");
                     this.renderTooltip(matrices,
                             textRenderer.wrapLines(new LiteralText(text), 200),
                             mouseX, mouseY);
@@ -270,7 +273,7 @@ public class STOptionsScreen extends Screen {
         retryButton.active = status.state == BackendState.FAILED;
         repairButton.active = status.state != BackendState.INSTALLING && status.state != BackendState.STARTING
                 && bundled;
-        pipelineButton.setMessage(new LiteralText("ML Pipeline: " + pipeline.displayName));
+        pipelineButton.setMessage(new LiteralText(tr("pipeline") + pipeline.displayName));
         nativeModelButton.visible = !eyeInside;
         nativeModelButton.active = !eyeInside;
         eyeInsideEnvironmentButton.visible = eyeInside;
@@ -279,7 +282,7 @@ public class STOptionsScreen extends Screen {
         eyeInsideModelSettingsButton.visible = eyeInside;
         eyeInsideEnvironmentSettingsButton.active = false;
         eyeInsideModelSettingsButton.active = false;
-        hintsButton.setMessage(new LiteralText("Hints: ")
+        hintsButton.setMessage(new LiteralText(tr("hints"))
                 .append(ON_OFF_MAP.get(OptionTracker.getBoolean(OptionTracker.Option.HINTS))));
         if (resetRunButton != null) {
             resetRunButton.active = canResetRun();
@@ -294,7 +297,7 @@ public class STOptionsScreen extends Screen {
                     environment = capabilities.defaultEnvironment();
                 }
                 String environmentName = environment == null
-                        ? "none available" : environment.displayName;
+                        ? tr("none") : SettingsText.translated("env." + environment.id, environment.displayName);
                 BackendCapabilities.Model model = environment == null
                         ? null
                         : environment.findModel(OptionTracker.getString(
@@ -302,10 +305,10 @@ public class STOptionsScreen extends Screen {
                 if (model == null && environment != null) {
                     model = environment.defaultModel();
                 }
-                String modelName = model == null ? "none available" : model.displayName;
-                eyeInsideEnvironmentButton.setMessage(new LiteralText("Environment: ")
+                String modelName = model == null ? tr("none") : model.displayName;
+                eyeInsideEnvironmentButton.setMessage(new LiteralText(tr("environment"))
                         .append(new LiteralText(environmentName).formatted(Formatting.GRAY)));
-                eyeInsideModelButton.setMessage(new LiteralText("Model: ")
+                eyeInsideModelButton.setMessage(new LiteralText(tr("model"))
                         .append(new LiteralText(modelName).formatted(Formatting.GRAY)));
                 eyeInsideEnvironmentButton.active = environment != null;
                 eyeInsideModelButton.active = model != null;
@@ -316,9 +319,9 @@ public class STOptionsScreen extends Screen {
             } else {
                 String suffix = eyeInsideStatusSuffix(status);
                 Formatting color = eyeInsideStatusColor(status);
-                eyeInsideEnvironmentButton.setMessage(new LiteralText("Environment: ")
+                eyeInsideEnvironmentButton.setMessage(new LiteralText(tr("environment"))
                         .append(new LiteralText(suffix).formatted(color)));
-                eyeInsideModelButton.setMessage(new LiteralText("Model: ")
+                eyeInsideModelButton.setMessage(new LiteralText(tr("model"))
                         .append(new LiteralText(suffix).formatted(color)));
                 eyeInsideEnvironmentButton.active = false;
                 eyeInsideModelButton.active = false;
@@ -384,20 +387,20 @@ public class STOptionsScreen extends Screen {
     private static String eyeInsideStatusSuffix(BackendStatus status) {
         switch (status.state) {
             case NOT_STARTED:
-                return "not started";
+                return tr("status.off");
             case INSTALLING:
-                return "installing...";
+                return tr("status.installing");
             case INSTALLED:
-                return "installed";
+                return tr("status.installed");
             case STARTING:
-                return "starting...";
+                return tr("status.starting");
             case READY:
-                return status.environmentCount == 0 ? "none available" : "available";
+                return status.environmentCount == 0 ? tr("none") : tr("status.available");
             case FAILED:
                 if (status.retryAtMillis > 0) {
-                    return "restarting in " + secondsUntil(status.retryAtMillis) + "s";
+                    return tr("restart", secondsUntil(status.retryAtMillis));
                 }
-                return "unavailable";
+                return tr("status.unavailable");
             default:
                 return "";
         }
@@ -473,9 +476,8 @@ public class STOptionsScreen extends Screen {
         BackendCapabilities.Environment environment = activeEnvironment();
         String text = environment != null && environment.config != null
                 && environment.config.hasFields()
-                ? "Configure settings for " + environment.displayName + "."
-                : (environment == null ? "Environment" : environment.displayName)
-                + " has no configurable settings.";
+                ? tr("configure", SettingsText.translated("env." + environment.id, environment.displayName))
+                : tr("no_options", environment == null ? tr("none") : SettingsText.translated("env." + environment.id, environment.displayName));
         this.renderTooltip(matrices,
                 textRenderer.wrapLines(new LiteralText(text), 200),
                 mouseX, mouseY);
@@ -489,9 +491,8 @@ public class STOptionsScreen extends Screen {
         }
         BackendCapabilities.Model model = activeModel();
         String text = hasModelSettings(model)
-                ? "Configure settings for " + model.displayName + "."
-                : (model == null ? "Model" : model.displayName)
-                + " has no configurable settings.";
+                ? tr("configure", model.displayName)
+                : tr("no_options", model == null ? tr("none") : model.displayName);
         this.renderTooltip(matrices,
                 textRenderer.wrapLines(new LiteralText(text), 200),
                 mouseX, mouseY);
@@ -502,43 +503,41 @@ public class STOptionsScreen extends Screen {
         StringBuilder text = new StringBuilder();
         switch (status.state) {
             case NOT_STARTED:
-                text.append("Eye Inside backend has not started.");
+                text.append(tr("off.tip"));
                 break;
             case INSTALLING:
                 text.append(status.detail);
                 break;
             case INSTALLED:
-                text.append("Runtime installed. Choose Eye Inside to start the backend.");
+                text.append(tr("installed.tip"));
                 break;
             case STARTING:
-                text.append("Eye Inside backend is starting.");
+                text.append(tr("starting.tip"));
                 break;
             case READY:
-                text.append("Eye Inside backend is ready.\n");
-                text.append("Environment and model changes apply immediately to the current stronghold.");
+                text.append(tr("ready.tip"));
+                text.append(tr("change.tip"));
                 BackendCapabilities caps = EyeInsideRuntime.get().getCapabilities();
                 if (caps != null) {
                     String id = EyeInsideSettings.selectedCoreId(caps);
                     if (caps.findCore(id) == null) {
-                        text.append("\nUnavailable core ").append(id).append(". Open Model Settings to choose a core.");
+                        text.append("\n").append(tr("missing", id));
                     }
                     caps.coreErrors.forEach((key, reason) -> text.append("\n").append(key).append(": ").append(reason));
                 }
                 break;
             case FAILED:
                 if (status.retryAtMillis > 0) {
-                    text.append("Eye Inside backend unavailable: ").append(status.error).append(".\n");
+                    text.append(tr("failed", status.error)).append("\n");
                     appendDetail(text, status.detail);
-                    text.append("Restarting in ").append(secondsUntil(status.retryAtMillis))
-                            .append("s (attempt ").append(status.retryAttempt)
-                            .append("/5).");
+                    text.append(tr("retrying", secondsUntil(status.retryAtMillis), status.retryAttempt));
                 } else {
-                    text.append("Eye Inside unavailable: ").append(status.error).append(".\n");
+                    text.append(tr("failed", status.error)).append("\n");
                     appendDetail(text, status.detail);
-                    text.append("Retry or repair the installation. You can keep playing.");
+                    text.append(tr("retry.tip"));
                 }
-                text.append("\nLog: ").append(status.logFile == null
-                        ? "(not created)" : status.logFile.toString());
+                text.append(tr("log")).append(status.logFile == null
+                        ? tr("log.none") : status.logFile.toString());
                 break;
             default:
                 break;
@@ -560,23 +559,23 @@ public class STOptionsScreen extends Screen {
         drawCenteredText(matrices, textRenderer, title, width / 2, statusY - 13, -1);
         BackendStatus status = EyeInsideRuntime.get().getStatus();
         BackendCapabilities caps = EyeInsideRuntime.get().getCapabilities();
-        String label = "Runtime " + eyeInsideStatusSuffix(status);
+        String label = tr("runtime") + eyeInsideStatusSuffix(status);
         Formatting color = eyeInsideStatusColor(status);
         if (status.state == BackendState.INSTALLING) {
             label = status.detail;
             color = Formatting.GOLD;
         } else if (status.state == BackendState.FAILED && status.retryAtMillis == 0) {
-            label = "Unavailable: " + (status.detail.isEmpty() ? status.error : status.detail);
+            label = tr("unavailable") + (status.detail.isEmpty() ? status.error : status.detail);
         } else if (status.state == BackendState.READY && caps != null) {
             String id = EyeInsideSettings.selectedCoreId(caps);
             if (caps.findCore(id) == null) {
-                label = "Core unavailable: " + id + ". Open Model Settings.";
+                label = tr("missing", id);
                 color = Formatting.RED;
             } else if (!caps.coreErrors.isEmpty()) {
-                label = "Ready with core warnings. Open Model Settings.";
+                label = tr("warning");
                 color = Formatting.GOLD;
             } else {
-                label = "Backend " + status.backendVersion + " ready";
+                label = tr("ready", status.backendVersion);
                 color = Formatting.GREEN;
             }
         }
@@ -595,7 +594,7 @@ public class STOptionsScreen extends Screen {
 
 
     static {
-        ON_OFF_MAP.put(false, new LiteralText("OFF").formatted(Formatting.RED));
-        ON_OFF_MAP.put(true, new LiteralText("ON").formatted(Formatting.GREEN));
+        ON_OFF_MAP.put(false, new TranslatableText("options.off").formatted(Formatting.RED));
+        ON_OFF_MAP.put(true, new TranslatableText("options.on").formatted(Formatting.GREEN));
     }
 }

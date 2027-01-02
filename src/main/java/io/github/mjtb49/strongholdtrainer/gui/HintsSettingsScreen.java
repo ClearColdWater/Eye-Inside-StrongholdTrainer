@@ -1,5 +1,7 @@
 package io.github.mjtb49.strongholdtrainer.gui;
 
+import static io.github.mjtb49.strongholdtrainer.gui.SettingsText.tr;
+
 import com.google.gson.JsonPrimitive;
 import io.github.mjtb49.strongholdtrainer.api.MinecraftServerAccessor;
 import io.github.mjtb49.strongholdtrainer.eyeinside.Pipeline;
@@ -47,19 +49,19 @@ public class HintsSettingsScreen extends Screen {
         int y = Math.max(29, Math.min(this.height / 6, this.height - 188));
         for (OptionTracker.Option option : details ? DETAILS : OPTIONS) {
             this.addButton(new ButtonWidget(this.width / 2 - 100, y, 200, 20,
-                    new LiteralText(option.label + ": ")
+                    new LiteralText(SettingsText.label(option) + ": ")
                             .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))),
                     buttonWidget -> {
                         OptionTracker.setOption(option,
                                 new JsonPrimitive(!OptionTracker.getBoolean(option)));
                         OptionTracker.writeOptions();
-                        buttonWidget.setMessage(new LiteralText(option.label + ": ")
+                        buttonWidget.setMessage(new LiteralText(SettingsText.label(option) + ": ")
                                 .append(ON_OFF_MAP.get(OptionTracker.getBoolean(option))));
                         refreshRooms();
                     },
                     (button, matrices, mouseX, mouseY) -> this.renderTooltip(matrices,
-                            textRenderer.wrapLines(new LiteralText(option.tooltip + "\nDefault: "
-                                    + (option.defaultValue.getAsBoolean() ? "ON" : "OFF")), 200),
+                            textRenderer.wrapLines(new LiteralText(SettingsText.tooltip(option) + "\n"
+                                    + tr("default", ON_OFF_MAP.get(option.defaultValue.getAsBoolean()).getString())), 200),
                             mouseX, mouseY)));
             y += 24;
         }
@@ -74,10 +76,10 @@ public class HintsSettingsScreen extends Screen {
         }
         if (!details && Pipeline.current() == Pipeline.EYE_INSIDE) {
             this.addButton(new ButtonWidget(this.width / 2 - 100, y, 200, 20,
-                    new LiteralText("Eye Belief Details..."), button -> client.openScreen(
-                            new HintsSettingsScreen(new LiteralText("Eye Belief Details"), this, true)),
+                    new LiteralText(tr("details.button")), button -> client.openScreen(
+                            new HintsSettingsScreen(new LiteralText(tr("details")), this, true)),
                     (b, matrices, mx, my) -> renderTooltip(matrices, textRenderer.wrapLines(
-                            new LiteralText("Show sampling details and uncertainty beside the in-world door estimates."), 155), mx, my)));
+                            new LiteralText(tr("details.tip")), 155), mx, my)));
             y += 24;
         }
         this.addButton(new ButtonWidget(this.width / 2 - 100, y + 8, 200, 20,
@@ -105,7 +107,7 @@ public class HintsSettingsScreen extends Screen {
     }
 
     static {
-        ON_OFF_MAP.put(false, new LiteralText("OFF").formatted(Formatting.RED));
-        ON_OFF_MAP.put(true, new LiteralText("ON").formatted(Formatting.GREEN));
+        ON_OFF_MAP.put(false, new TranslatableText("options.off").formatted(Formatting.RED));
+        ON_OFF_MAP.put(true, new TranslatableText("options.on").formatted(Formatting.GREEN));
     }
 }

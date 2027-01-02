@@ -32,17 +32,19 @@ public final class EyeInsideConfigSchema {
         public final String label;
         public final JsonElement defaultValue;
         public final String tooltip;
+        public final boolean advanced;
         public final Double min;
         public final Double max;
         public final List<EnumOption> options;
 
         private Field(String id, FieldType type, String label, JsonElement defaultValue,
-                      String tooltip, Double min, Double max, List<EnumOption> options) {
+                      String tooltip, boolean advanced, Double min, Double max, List<EnumOption> options) {
             this.id = id;
             this.type = type;
             this.label = label;
             this.defaultValue = defaultValue;
             this.tooltip = tooltip;
+            this.advanced = advanced;
             this.min = min;
             this.max = max;
             this.options = Collections.unmodifiableList(options);
@@ -173,7 +175,11 @@ public final class EyeInsideConfigSchema {
                 options.add(new EnumOption(optId, optLabel));
             }
         }
-        return new Field(id, type, label, defaultValue, tooltip, min, max, options);
+        JsonElement advanced = fieldObj.get("advanced");
+        if (advanced != null && (!advanced.isJsonPrimitive() || !advanced.getAsJsonPrimitive().isBoolean()))
+            throw new BackendException(BackendError.CAPABILITIES_INVALID, "Invalid advanced setting flag");
+        return new Field(id, type, label, defaultValue, tooltip, advanced != null && advanced.getAsBoolean(),
+                min, max, options);
     }
 
     private static FieldType parseType(String rawType) throws BackendException {

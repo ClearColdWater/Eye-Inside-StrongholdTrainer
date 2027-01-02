@@ -434,9 +434,9 @@ public final class EyeInsideRuntime {
         }, accepted, failure);
     }
 
-    public void step(List<Long> actionFrontiers, Consumer<EyeInsideSession.Update> accepted,
+    public void events(List<EyeInsideSession.Event> events, Consumer<EyeInsideSession.Update> accepted,
                      Consumer<BackendException> failure) {
-        sampleRequest(current -> current.step(actionFrontiers), accepted, failure);
+        sampleRequest(current -> current.events(events), accepted, failure);
     }
 
     public synchronized void stop() {
@@ -467,6 +467,11 @@ public final class EyeInsideRuntime {
         if (environment.equals(OptionTracker.getString(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT))) return;
         OptionTracker.setOption(OptionTracker.Option.EYE_INSIDE_ENVIRONMENT, new JsonPrimitive(environment));
         OptionTracker.writeOptions();
+        applyEnvironment();
+    }
+
+    public void applyEnvironment() {
+        io.github.mjtb49.strongholdtrainer.map.SightTuner.environmentChanged();
         sessionGeneration.incrementAndGet();
         stop();
         notifyReady();

@@ -44,9 +44,9 @@ The parent project documents the current interface in `docs/cores.md` and `docs/
 
 ## Floor map
 
-Under **Controls → Stronghold Map**, N toggles the minimap, holding K doubles its coverage at fixed scale, and M opens the non-pausing map. Both maps require Hints. The minimap rotates with the player by default and shows 48 × 48 blocks at 35% of screen height. Door Probability uses white numbers and takes priority over cyan Frontier Probability on shared exits. The floor map package shares one projection for both views. It applies the active environment's visibility snapshot before fitting or hit testing. A separate per-run trace records physical movement. Map preferences are stored in the `floorMap` object in `strongholdOptions.json`.
+Under **Controls → Stronghold Map**, N toggles the minimap, holding K doubles its coverage at fixed scale, and M opens the non-pausing map. Both maps require Hints. The minimap rotates with the player by default and shows 48 × 48 blocks at 35% of screen height. Both sight modes use circles and links where there is no public footprint. Frontiers & branches shows cyan observation leaves and amber side probabilities from the digest's optional `side_branch_prob`. Switch to Local exits for white door totals, including backtracking. Probabilities use one decimal place in percent. Native preserves raw model weights. The floor map package shares one projection for both views. It applies the active environment's visibility snapshot before fitting or hit testing. A separate per-run trace records physical movement. Map preferences are stored in the `floorMap` object in `strongholdOptions.json`.
 
-The companion bridge provides `map_view` on begin and step. Rebuild the development backend when changing these messages. The parent project's `tools/test_java.py` exercises the visibility projection and a live backend session.
+The companion bridge provides `map_view` and `map_frontiers` on begin and step. Only `map_frontiers` identifies observation leaves eligible for probability labels. Unentered rooms can have observed children. The client checks entry events against entered parents independently of map labels. Rebuild the development backend when changing these messages. The parent project's `tools/test_java.py` exercises the visibility projection and a live backend session.
 
 ## Earlier fork changes
 
@@ -60,7 +60,7 @@ The R1 to R3 entries describe earlier versions. Their installer, sampler fields 
 - Added `scripts/dev.ps1` for JDK 17 builds.
 - Added the R1 Eye Inside backend lifecycle. `ML Pipeline` selects Native or Eye Inside; the backend starts on the first Eye Inside activation and stays alive until Minecraft exits.
 - Backend startup failures (including `STARTUP_TIMEOUT`) and crashes after READY are reported in chat and retried with the existing backoff, up to five attempts.
-- Added the R2a Short Sighted + Eye Belief path: ancestry-hash room identity, `begin`/`step`, one BeliefDigest per batch, and per-frontier first-door aggregation for door values.
+- Added the R2a Short Sighted + Eye Belief path: ancestry-hash room identity, `begin`/`step`, one BeliefDigest per batch, and first-door aggregation for the short-sighted environment.
 - Native room frames and room text remain shared; only Native model-dependent door hints are gated off under Eye Inside.
 - Added `Ground Truth` and `Predicted` boolean options; Eye Inside uses those labels, while Native keeps `Perfect Choice` and `Model Choice`. `Environment` and `Eye Belief` model selection are live in the settings row.
 - Added a `Hints Settings...` page for Player Trace, Door Labels, Ground Truth and Predicted; the main options page keeps Hints, Environment/Model Settings placeholders, and the remaining general options.
@@ -68,7 +68,7 @@ The R1 to R3 entries describe earlier versions. Their installer, sampler fields 
 - The R2a protocol no longer uses request ids and does not send boxes, roots or configuration.
 - The R2a install copies `bridge/server.py`, `bridge/eye_inside_session.py`, `ml/` and `eye_belief/` into `.eye_inside`, and writes `msys2Bin`.
 - Added the R2b configuration and wormhole decomposition:
-  - `Allow Wormholes` is a client-local Eye Inside pipeline option on `STOptionsScreen` (`OptionTracker.Option.ALLOW_WORMHOLES`); when enabled, `EyeInsidePathListener` decomposes jumps to unobserved non-frontier rooms into consecutive ancestor action frontier steps in a single `step` batch without exposing `allow_wormholes` in the Python protocol.
+  - `Allow Wormholes` is a client-local Eye Inside pipeline option on `STOptionsScreen` (`OptionTracker.Option.ALLOW_WORMHOLES`); when enabled, `EyeInsidePathListener` decomposes jumps that skip rooms into consecutive ancestor entries in a single `step` batch without exposing `allow_wormholes` in the Python protocol.
   - `capabilities` carries `config` schemas for environments and models; `Eye Belief` exposes its particle filter sampler parameters (`initial_particles`, `epoch`, `bootstrap_epochs`, `resample_threshold`, `unique_ancestors_threshold`, `seed`), shared across environments under `model:eye_belief` in `OptionTracker.Option.EYE_INSIDE_CONFIG`.
   - Added `EyeInsideConfigSchema`, `EyeInsideSettings` and `EyeInsideConfigScreen`; `begin` accepts optional `config` and `configure` updates active session parameters without resetting the environment or recomputing `BeliefDigest`.
 - Added R3 run reset, mid-run pipeline/reconnect sync and PortalRoom completion gating:

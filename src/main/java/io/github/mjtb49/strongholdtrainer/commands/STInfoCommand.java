@@ -124,7 +124,7 @@ public class STInfoCommand {
             new LiteralText("\nModel\n").formatted(Formatting.BOLD, Formatting.UNDERLINE, Formatting.YELLOW),
             new LiteralText("Eye Belief estimates door probabilities from explored rooms. Choose a filter core in Eye Inside Next under Model Settings."),
             new LiteralText(StrongholdTrainer.ML_DISABLED
-                    ? "Native models, difficulty estimates and mistake reviews are unavailable on this system."
+                    ? StrongholdTrainer.nativeStatus() + " Difficulty estimates and mistake reviews are unavailable."
                     : "Switch to Native to use the built-in TensorFlow models. Use /model list to see the available models.")
     };
 

@@ -1,5 +1,7 @@
 package io.github.mjtb49.strongholdtrainer.gui;
 
+import static io.github.mjtb49.strongholdtrainer.gui.SettingsText.tr;
+
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -59,7 +61,7 @@ final class ParticleSettingsScreen extends Screen {
     private int requestId, previewDelay;
 
     ParticleSettingsScreen(Screen parent, BackendCapabilities capabilities) {
-        super(new LiteralText("Eye Belief Particle Filter Settings"));
+        super(new LiteralText(tr("particles")));
         this.parent = parent;
         this.draft = EyeInsideSettings.loadParticles(capabilities);
     }
@@ -78,11 +80,11 @@ final class ParticleSettingsScreen extends Screen {
                 if (!group.equals(field.group)) {
                     group = field.group;
                     subgroup = "";
-                    if (!group.isEmpty()) heading(group, false);
+                    if (!group.isEmpty()) heading(groupTitle(group), false);
                 }
                 if (!subgroup.equals(field.subgroup)) {
                     subgroup = field.subgroup;
-                    if (!subgroup.isEmpty()) heading(subgroup, true);
+                    if (!subgroup.isEmpty()) heading(groupTitle(subgroup), true);
                 }
                 field(field);
             }
@@ -96,7 +98,7 @@ final class ParticleSettingsScreen extends Screen {
         done = addButton(new ButtonWidget(left, y, 85, 20, ScreenTexts.DONE,
                 button -> save()));
         reset = addButton(new ButtonWidget(left + 90, y, 130, 20,
-                new LiteralText("Reset to Defaults"), button -> resetPage()));
+                new LiteralText(tr("defaults")), button -> resetPage()));
         addButton(new ButtonWidget(left + 225, y, 85, 20, ScreenTexts.CANCEL,
                 button -> onClose()));
         update();
@@ -131,7 +133,7 @@ final class ParticleSettingsScreen extends Screen {
     }
 
     private static String display(String mode) {
-        return Character.toUpperCase(mode.charAt(0)) + mode.substring(1);
+        return tr("mode." + mode);
     }
 
     private void model() {
@@ -139,7 +141,7 @@ final class ParticleSettingsScreen extends Screen {
         String name = draft.core.name;
         boolean missing = draft.core.unavailableReason != null;
         List<FilterCore> cores = draft.capabilities.cores;
-        ButtonWidget selector = button(core, left, 244, new LiteralText("Particle Filter Core: ")
+        ButtonWidget selector = button(core, left, 244, new LiteralText(tr("core"))
                 .append(new LiteralText(trim(name, 134)).formatted(missing ? Formatting.RED : Formatting.GRAY)), () -> {
                     if (!done.active) return;
                     draft.core = cores.get((cores.indexOf(draft.core) + 1) % cores.size());
@@ -148,31 +150,31 @@ final class ParticleSettingsScreen extends Screen {
         selector.active = cores.size() > (missing ? 0 : 1);
         core.tooltip = () -> draft.core.versionedName()
                 + (missing ? "\n" + draft.core.unavailableReason : "")
-                + "\nSwitching cores keeps the budget and repetition settings."
-                + "\nDefault: " + draft.capabilities.defaultCore.name;
-        button(core, left + 248, 62, new LiteralText(reloading ? "..." : "Reload"),
+                + tr("core.tip")
+                + "\n" + tr("default", draft.capabilities.defaultCore.name);
+        button(core, left + 248, 62, new LiteralText(reloading ? "..." : tr("reload")),
                 this::reload);
         Row settings = row();
         boolean configurable = !draft.core.fields.isEmpty();
-        button(settings, left, 310, new LiteralText(missing ? "Core unavailable" : trim(name, 222) + " Settings..."),
+        button(settings, left, 310, new LiteralText(missing ? tr("missing.core") : tr("core_settings", trim(name, 222))),
                 this::openCore).active = configurable;
         settings.tooltip = () -> missing ? draft.core.unavailableReason : configurable
-                ? "Edit the settings saved for " + name + "."
-                : name + " has no configurable settings.";
+                ? tr("edit_core", name)
+                : tr("no_options", name);
         draft.capabilities.coreErrors.forEach((id, error) -> {
-            heading("Core warning: " + id, true);
+            heading(tr("core_warning", id), true);
             rows.get(rows.size() - 1).tooltip = () -> id + "\n" + error;
         });
         beginGroup();
         field(BUDGET);
         Row repetition = row();
-        button(repetition, left, 310, new LiteralText("Repetition Mode: ")
+        button(repetition, left, 310, new LiteralText(tr("repeat"))
                 .append(new LiteralText(display(draft.mode())).formatted(Formatting.GRAY)), () -> {
                     if (!done.active) return;
                     draft.setMode(MODES.get((MODES.indexOf(draft.mode()) + 1) % MODES.size()));
                     rebuild();
                 });
-        repetition.tooltip = () -> modeDescription() + "\nDefault: Single";
+        repetition.tooltip = () -> modeDescription() + "\n" + tr("default", display("single"));
         if ("single".equals(draft.mode())) {
             field(ANCESTORS);
         } else {
@@ -182,9 +184,7 @@ final class ParticleSettingsScreen extends Screen {
                 draft.setPaused(!draft.paused());
                 sampling.toggle.setMessage(samplingLabel());
             });
-            sampling.tooltip = () -> "Pausing lets the current run finish. Each new observation still gets one run."
-                    + "\nResume to keep accumulating results. Applies when you click Done."
-                    + "\nSampling starts active when you launch the game.";
+            sampling.tooltip = () -> tr("pause.tip");
         }
         beginGroup();
         field(THREADS);
@@ -192,15 +192,15 @@ final class ParticleSettingsScreen extends Screen {
     }
 
     private Text samplingLabel() {
-        return new LiteralText("Sampling: ").append(new LiteralText(draft.paused() ? "Paused" : "Active")
+        return new LiteralText(tr("sampling")).append(new LiteralText(draft.paused() ? tr("paused") : tr("active"))
                 .formatted(draft.paused() ? Formatting.RED : Formatting.GREEN));
     }
 
     private String modeDescription() {
         switch (draft.mode()) {
-            case "fixed": return "Run up to the selected count for each observation. Pausing stops additional runs.";
-            case "continuous": return "Keep sampling until paused. Each new observation still gets one run while paused.";
-            default: return "Run once for each new observation.";
+            case "fixed": return tr("mode.fixed.tip");
+            case "continuous": return tr("mode.continuous.tip");
+            default: return tr("mode.single.tip");
         }
     }
 
@@ -252,7 +252,7 @@ final class ParticleSettingsScreen extends Screen {
         } else {
             int x = left + 157;
             TextFieldWidget input = new TextFieldWidget(textRenderer, x, TOP,
-                    field.dynamic ? 85 : 153, 20, new LiteralText(field.label));
+                    field.dynamic ? 85 : 153, 20, new LiteralText(label(field)));
             input.setMaxLength(32);
             if (current != null) input.setText(current.getAsString());
             row.lastText = input.getText();
@@ -274,8 +274,21 @@ final class ParticleSettingsScreen extends Screen {
             row.input = input;
         }
         if (field.dynamic) {
-            row.toggle = button(row, left + 246, 64, new LiteralText("Auto"), () -> toggle(row));
+            row.toggle = button(row, left + 246, 64, new LiteralText(tr("auto")), () -> toggle(row));
         }
+    }
+
+    private String groupTitle(String name) {
+        return SettingsText.translated("group." + name.replace(' ', '_'), name);
+    }
+
+    private String fieldText(Field field, String suffix, String fallback) {
+        String prefix = scope() == null ? "sampling." : "core." + scope().id + ".";
+        return SettingsText.translated(prefix + field.key + suffix, fallback);
+    }
+
+    private String label(Field field) {
+        return fieldText(field, "", field.label);
     }
 
     private MutableText fieldLabel(Field field, int width) {
@@ -284,7 +297,7 @@ final class ParticleSettingsScreen extends Screen {
             label.append(new LiteralText("* ").formatted(Formatting.GOLD));
             width -= textRenderer.getWidth("* ");
         }
-        return label.append(trim(field.label, width));
+        return label.append(trim(label(field), width));
     }
 
     private Text choiceLabel(Field field) {
@@ -296,7 +309,7 @@ final class ParticleSettingsScreen extends Screen {
         }
         boolean on = value.getAsBoolean();
         return fieldLabel(field, 260).append(": ")
-                .append(new LiteralText(on ? "ON" : "OFF").formatted(on ? Formatting.GREEN : Formatting.RED));
+                .append(new LiteralText(on ? tr("on") : tr("off")).formatted(on ? Formatting.GREEN : Formatting.RED));
     }
 
     private void toggle(Row row) {
@@ -325,41 +338,32 @@ final class ParticleSettingsScreen extends Screen {
     }
 
     private Text tooltip(Field field) {
-        StringBuilder tip = new StringBuilder(field.description);
-        if (!enabled(field)) {
-            tip.append("\nInactive while ").append(condition(field).label).append(" is 0.");
-        }
+        StringBuilder tip = new StringBuilder(fieldText(field, ".tip", field.description));
+        if (!enabled(field)) tip.append("\n").append(tr("inactive", label(condition(field))));
         if (field.dynamic) {
-            if (!field.rule.isEmpty()) tip.append("\n").append(field.rule);
+            if (!field.rule.isEmpty()) tip.append("\n").append(fieldText(field, ".rule", field.rule));
             JsonElement choice = automatic(field);
             if (choice != null) {
-                if (field == THREADS) {
-                    tip.append("\nThis device reports ").append(choice.getAsString()).append(" logical processors.");
-                } else {
-                    tip.append("\nAt ").append(draft.value(null, BUDGET).getAsString())
-                            .append(" s with ").append(preview.get("observed_nodes").getAsInt())
-                            .append(" nodes, Auto selects ").append(formatted(choice)).append(".");
-                }
+                tip.append("\n").append(field == THREADS ? tr("processors", choice.getAsString())
+                        : tr("preview", draft.value(null, BUDGET).getAsString(),
+                                preview.get("observed_nodes").getAsInt(), formatted(choice)));
             }
-            tip.append("\nDefault: Auto");
+            tip.append("\n").append(tr("default", tr("auto")));
         } else {
-            tip.append("\nDefault: ").append("enum".equals(field.type)
-                    ? field.options.get(field.initial.getAsString()) : formatted(field.initial));
+            String initial = "enum".equals(field.type)
+                    ? field.options.get(field.initial.getAsString()) : formatted(field.initial);
+            tip.append("\n").append(tr("default", initial));
             if (field == BUDGET) tip.append(" s");
-            if (field == ANCESTORS) tip.append(" (off)");
-            if (page == Page.CORE && draft.inherited(scope(), field)) tip.append(" (in use)");
+            if (field == ANCESTORS) tip.append(tr("disabled"));
+            if (page == Page.CORE && draft.inherited(scope(), field)) tip.append(tr("in_use"));
         }
         MutableText text = new LiteralText("");
-        if (field.advanced) {
-            text.append(new LiteralText("Advanced Setting\n").formatted(Formatting.GOLD));
-            text.append(new LiteralText("Do not change unless you know what you are doing.\n\n")
-                    .formatted(Formatting.RED));
-        }
+        if (field.advanced) SettingsText.advanced(text);
         return text.append(tip.toString());
     }
 
     private static String formatted(JsonElement value) {
-        if (value.getAsJsonPrimitive().isBoolean()) return value.getAsBoolean() ? "ON" : "OFF";
+        if (value.getAsJsonPrimitive().isBoolean()) return value.getAsBoolean() ? tr("on") : tr("off");
         return value.getAsString();
     }
 
@@ -395,7 +399,7 @@ final class ParticleSettingsScreen extends Screen {
                 boolean wide = auto && row.input != null;
                 row.toggle.x = left + (wide ? 157 : 246);
                 row.toggle.setWidth(wide ? 153 : 64);
-                row.toggle.setMessage(new LiteralText(auto ? "Auto" : "Manual"));
+                row.toggle.setMessage(new LiteralText(auto ? tr("auto") : tr("manual")));
                 row.toggle.active = editable;
             }
         }
@@ -437,8 +441,8 @@ final class ParticleSettingsScreen extends Screen {
         }, error -> {
             if (request == requestId && page == Page.CORE) {
                 message = "not_available".equals(error.wireCode)
-                        ? "Core failed to load. Return to Model Settings."
-                        : "Auto preview unavailable. The core will choose at run time.";
+                        ? tr("load_failed")
+                        : tr("no_preview");
             }
         });
     }
@@ -456,7 +460,7 @@ final class ParticleSettingsScreen extends Screen {
         }, error -> {
             if (client.currentScreen != this) return;
             reloading = false;
-            message = "Reload failed: " + error.getMessage();
+            message = tr("reload_failed") + error.getMessage();
             rebuild();
         });
     }
@@ -532,7 +536,7 @@ final class ParticleSettingsScreen extends Screen {
             BackendCapabilities latest = EyeInsideRuntime.get().getCapabilities();
             if (reloading && latest == null) {
                 reloading = false;
-                message = "Backend unavailable. Return to Options to retry.";
+                message = tr("backend_failed");
                 rebuild();
             } else if (!reloading && latest != null && latest != draft.capabilities) {
                 draft = draft.copy(latest);
@@ -553,17 +557,17 @@ final class ParticleSettingsScreen extends Screen {
     public void render(MatrixStack matrices, int mouseX, int mouseY, float delta) {
         renderBackground(matrices);
         Text heading = page == Page.MODEL ? title : new LiteralText(
-                trim(draft.core.name, width - 80) + " Settings");
+                tr("title", trim(draft.core.name, width - 80)));
         drawCenteredText(matrices, textRenderer, heading, width / 2, 12, 0xFFFFFF);
         Text hint = null;
         String issue = message;
         if (page == Page.MODEL && issue.isEmpty() && draft.core.unavailableReason != null) {
             issue = draft.capabilities.cores.isEmpty()
-                    ? "No cores available. Repair the installation or reload."
-                    : "Core unavailable. Select another core or reload.";
+                    ? tr("no_cores")
+                    : tr("core_failed");
         }
         for (Row row : rows) {
-            if (row.invalid && enabled(row.field)) issue = "Check " + row.field.label + ".";
+            if (row.invalid && enabled(row.field)) issue = tr("check", label(row.field));
             if (!row.visible) continue;
             if (row.heading != null) {
                 if (row.subgroup) {
@@ -582,7 +586,7 @@ final class ParticleSettingsScreen extends Screen {
                 if (row.field != null) {
                     hint = tooltip(row.field);
                 } else if (page == Page.MODEL && row == rows.get(0) && mouseX >= left + 248) {
-                    hint = new LiteralText("Reload installed filter cores and restart sampling for the current observation.");
+                    hint = new LiteralText(tr("reload.tip"));
                 } else if (row.tooltip != null) {
                     hint = new LiteralText(row.tooltip.get());
                 }
@@ -600,8 +604,8 @@ final class ParticleSettingsScreen extends Screen {
         super.render(matrices, mouseX, mouseY, delta);
         if (reset.isMouseOver(mouseX, mouseY)) {
             hint = new LiteralText(page == Page.MODEL
-                    ? "Reset all sampling settings on this page, including Threads and Sampler Seed. Keep the selected core and its settings."
-                    : "Restore defaults for this core only.");
+                    ? tr("reset.model")
+                    : tr("reset.core"));
         }
         if (hint != null) {
             // Vanilla places the text 12 px to the right or 16 px to the left of the pointer.

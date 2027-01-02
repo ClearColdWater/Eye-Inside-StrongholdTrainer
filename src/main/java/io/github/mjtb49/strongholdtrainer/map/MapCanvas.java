@@ -98,6 +98,25 @@ final class MapCanvas implements AutoCloseable {
         point(u - dx, v - dy, color);
     }
 
+    private static final int SEGMENTS = 24;
+    private static final double[] CIRCLE = new double[SEGMENTS + 1];
+    static {
+        for (int i = 0; i <= SEGMENTS; i++) CIRCLE[i] = Math.cos(i * Math.PI * 2 / SEGMENTS);
+    }
+
+    void circle(double x, double y, double radius, double thickness, int color, boolean dashed) {
+        double inner = Math.max(0, radius - thickness);
+        for (int i = 0; i < SEGMENTS; i++) {
+            if (dashed && i % 4 >= 2) continue;
+            double a = CIRCLE[i], b = CIRCLE[(i + 6) % SEGMENTS];
+            double u = CIRCLE[i + 1], v = CIRCLE[(i + 7) % SEGMENTS];
+            point(x + inner * a, y + inner * b, color);
+            point(x + radius * a, y + radius * b, color);
+            point(x + radius * u, y + radius * v, color);
+            point(x + inner * u, y + inner * v, color);
+        }
+    }
+
     void arrow(double x, double y, double angle, double r, int color) {
         double dx = Math.sin(angle) * r, dy = -Math.cos(angle) * r;
         point(x + dx, y + dy, color);
